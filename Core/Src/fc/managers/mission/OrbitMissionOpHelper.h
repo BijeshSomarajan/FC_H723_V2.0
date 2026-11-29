@@ -5,8 +5,9 @@
 
 #include "OrbitHelper.h"
 
-/* Mission operation: orbit around the current waypoint. The waypoint is the centre and the drone is there when the
- * operation starts. The orbit always recentres at the end, because the mission continues from the waypoint.
+/* Mission operation: orbit through the current waypoint. The drone is on the waypoint when the operation starts, and the waypoint
+ * is a point of the circle, as in the radio orbit: the centre is one radius ahead of the nose. There is no recentre, the orbit
+ * ends where it started and the mission continues from there.
  *
  * Packed operation value (a float holding an integer, 23 bits used, exact in float32):
  *   bits 0-9    radius in 0.1 m

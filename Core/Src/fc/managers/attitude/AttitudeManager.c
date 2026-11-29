@@ -121,13 +121,13 @@ void doAttitudeAngleControl(float dt) {
 	if (!fcStatusData.hasCrashed && fcStatusData.canFly && fcStatusData.throttlePercent > ATTITUDE_CONTROL_MIN_TH_PERCENT) {
 		float expectedPitch = 0;
 		float expectedRoll = 0;
-		//No position correction before lift-off, the hold must not tilt the aircraft on the ground
+		//Nav mode: no position correction before lift-off, the hold must not tilt the aircraft on the ground. Cruise is untouched, there the stick is the only horizontal command
 		float posPitchCmd = fcStatusData.isFlying ? positionCommandData.pitchCommand : 0.0f;
 		float posRollCmd = fcStatusData.isFlying ? positionCommandData.rollCommand : 0.0f;
 		//Cruise mode translates the stick movements to velocity commands
 		if (isCruiseModeActive()) {
-			expectedPitch = -posPitchCmd;
-			expectedRoll = posRollCmd;
+			expectedPitch = -positionCommandData.pitchCommand;
+			expectedRoll = positionCommandData.rollCommand;
 		} else {
 			//expectedPitch = (-(float) rcData.RC_EFFECTIVE_DATA[RC_PITCH_CHANNEL_INDEX]) - positionCommandData.pitchCommand;
 			//expectedRoll = (float) rcData.RC_EFFECTIVE_DATA[RC_ROLL_CHANNEL_INDEX] + positionCommandData.rollCommand;

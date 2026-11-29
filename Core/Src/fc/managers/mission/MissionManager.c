@@ -63,7 +63,7 @@ float missionOrbitTimeLimit = 0;
 float missionMaxAltClimb = 0;
 
 /* The Orbit helper has no timeouts: the mission owns the overall time limit of an Orbit operation.
- * Limit = factor x (arc / expected orbit speed) + margin for the entry, the turns, the settle and the recentre. */
+ * Limit = factor x (arc / expected orbit speed) + margin for the entry, the turns and the settle. */
 #define MISSION_ORBIT_TIME_FACTOR      2.0f
 #define MISSION_ORBIT_TIME_MARGIN_S    60.0f
 
@@ -130,7 +130,7 @@ void startOperation(float dt) {
 		startRTHOpNavigation();
 		currentMissionOperationData->status = MISSION_STATUS_WIP;
 		break;
-	case MISSION_OPERATION_ORBIT: {         // value packed: radius, iterations, direction, speed, face. Centre = current waypoint
+	case MISSION_OPERATION_ORBIT: {         // value packed: radius, iterations, direction, speed, face. The circle goes through the current waypoint
 		uint8_t ok = startOrbitOperation(currentMissionOperationData->value, currentMissionWPData->latitude, currentMissionWPData->longitude, currentMissionWPData->velocity);
 		missionOrbitTimer = 0;
 		missionOrbitTimeLimit = getOrbitOperationTimeLimit(currentMissionOperationData->value, currentMissionWPData->velocity);

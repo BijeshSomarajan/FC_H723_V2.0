@@ -83,6 +83,13 @@
 #define POSITION_MGR_POS_HOLD_LATCH_LEAD_TIME_S   0.25f  // seconds, tune 0.15-0.4
 #define POSITION_MGR_POS_HOLD_LATCH_ACC_MAX       0.5f   // m/s²
 
+/* Release from a fast move (above BRAKE_MAX_VELOCITY): the velocity target is brought down along the direction of travel,
+ * with the deceleration built up at ENTRY_JERK and eased out again before BRAKE_MAX_VELOCITY, so the tilt never steps.
+ * Below BRAKE_MAX_VELOCITY the original ramp is used unchanged. */
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL        2.5f   // m/s2, firmest deceleration (about 15 deg of tilt)
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_JERK         8.0f   // m/s3, build up and ease out (full deceleration in about 0.3 s)
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MAX_TIME     8.0f   // s, safety cap, then the old clamp is used
+
 #define POSITION_MGR_POS_HOLD_BRAKE_DECEL_MIN          0.05f
 #define POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX          0.30f
 

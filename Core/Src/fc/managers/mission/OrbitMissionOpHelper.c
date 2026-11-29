@@ -28,23 +28,16 @@ uint8_t decodeOrbitValue(float value, ORBIT_PARAMS *p) {
 }
 
 uint8_t startOrbitOperation(float value, double wpLat, double wpLon, float wpSpeed) {
+	(void) wpLat;                                  // not needed: the drone is on the waypoint when the operation starts
+	(void) wpLon;
 	ORBIT_PARAMS p;
 	if (!decodeOrbitValue(value, &p)) {
 		return 0;
 	}
-	if (!isfinite(wpLat) || !isfinite(wpLon)) {
-		return 0;
-	}
-	float cx, cy;
-	convertGNSSToXYCordinates(wpLat, wpLon, fcStatusData.positionLatHome, fcStatusData.positionLongHome, &cx, &cy);
 	if (!(p.speed > 0.0f)) {
 		p.speed = fabsf(wpSpeed);                  // not given: the waypoint's own speed
 	}
-	p.hasCenter = 1;
-	p.centerX = cx;
-	p.centerY = cy;
-	p.recenter = 1;                                // the mission continues from the waypoint
-	return startOrbit(&p);                         // rejected (including one already running): the operation is skipped
+	return startOrbit(&p);                         // the circle goes through the waypoint, as the radio orbit. Rejected (including one already running): the operation is skipped
 }
 
 uint8_t isOrbitOperationComplete(float dt) {

@@ -22,13 +22,11 @@ typedef enum {
 	ORBIT_PHASE_ALIGN,       // hold until the nose has arrived
 	ORBIT_PHASE_ORBIT,       // the iterations
 	ORBIT_PHASE_SETTLE,      // hold where the orbit ended
-	ORBIT_PHASE_RECENTER,    // fly to the centre (only when requested)
 	ORBIT_PHASE_RESTORE      // hold, turn the nose back to the heading it had at the start
 } ORBIT_PHASE;
 
 static ORBIT_PHASE orbitPhase = ORBIT_PHASE_IDLE;
 static uint8_t orbitComplete = 0;
-static uint8_t orbitRecenter = 0;
 static uint8_t orbitPrevValid = 0;
 
 static float orbitCenterX = 0.0f, orbitCenterY = 0.0f;
@@ -36,7 +34,7 @@ static float orbitEntryX = 0.0f, orbitEntryY = 0.0f;
 static float orbitOrigHeading = 0.0f;     // nose heading at the start, restored at the end
 static float orbitFaceHeading = 0.0f;     // nose heading at the entry point: toward the centre (face in) or away (face out). Constant
 static float orbitFaceOffset = 0.0f;      // 0 = face in, 180 = face out
-static float orbitNoseHold = 0.0f;        // nose direction held in SETTLE and RECENTER
+static float orbitNoseHold = 0.0f;        // nose direction held in SETTLE
 static float orbitHdgTarget = 0.0f;       // orbit nose target: driven by the orbit rate, corrected slowly by the measured bearing
 static float orbitHoldX = 0.0f, orbitHoldY = 0.0f;       // held in ALIGN, SETTLE and RESTORE
 static float orbitRadius = 0.0f, orbitOrbitSpeed = 0.0f, orbitLegSpeed = ORBIT_SPEED_MIN;   // legs fly through the mission navigation
@@ -44,7 +42,6 @@ static float orbitDirection = 1.0f;       // +1 clockwise, -1 counter-clockwise 
 static float orbitTargetAngle = 0.0f;     // rad, iterations * 2*pi
 static float orbitPrevRx = 0.0f, orbitPrevRy = 0.0f, orbitSwept = 0.0f;
 static float orbitStableTime = 0.0f;
-static float orbitRecenterTime = 0.0f, orbitRecenterLimit = 0.0f;   // elapsed and allowed time of the recentre leg
 static float orbitEntryTime = 0.0f, orbitEntryLimit = 0.0f;         // elapsed and allowed time of the entry leg
 static float orbitVxCmd = 0.0f, orbitVyCmd = 0.0f;       // own velocity command
 
@@ -94,7 +91,7 @@ static void orbitCommandVelocityFF(float desiredVx, float desiredVy, float ffx, 
 	setExpectedPositionVelocity(dt, orbitVxCmd, orbitVyCmd);
 }
 
-/** Entry and centre legs: the mission's own navigation (speed profile, cross-track, capture test). Heading is owned here. */
+/** Entry leg: the mission's own navigation (speed profile, cross-track, capture test). Heading is owned here. */
 static void orbitStartLeg(float x, float y, float speed) {
 	startOpNavigation(x, y, speed);
 }
@@ -108,33 +105,11 @@ static void orbitFinish(void) {
 	logString("[Orbit] complete\n");
 }
 
-static void orbitBeginRestore(uint8_t atCenter) {
+static void orbitBeginRestore(void) {
 	setAbsoluteHeadingCommandWithRate(orbitOrigHeading, ORBIT_TURN_RATE);   // turn the nose back to the heading it had at the start
-	if (atCenter) {
-		orbitHoldX = orbitCenterX;            // the leg ended within its capture radius: hold on the centre itself
-		orbitHoldY = orbitCenterY;
-	} else {
-		orbitCaptureHold();
-	}
+	orbitCaptureHold();                       // hold where the orbit ended
 	orbitTrackVelocity();
 	orbitSetPhase(ORBIT_PHASE_RESTORE);
-}
-
-static void orbitBeginAfterSettle(void) {
-	if (orbitRecenter) {
-		float recenterSpeed = orbitLegSpeed;
-		if (ORBIT_RECENTER_MAX_SPEED > 0.0f) {
-			recenterSpeed = fminf(recenterSpeed, ORBIT_RECENTER_MAX_SPEED);   // a short leg from the end of the circle: slower means less run-on at the centre
-		}
-		orbitStartLeg(orbitCenterX, orbitCenterY, recenterSpeed);
-		float legDx = orbitCenterX - positionCordinateData.xPosition;
-		float legDy = orbitCenterY - positionCordinateData.yPosition;
-		orbitRecenterTime = 0.0f;
-		orbitRecenterLimit = ORBIT_RECENTER_TIME_MARGIN + ORBIT_RECENTER_TIME_FACTOR * fastSqrtf(legDx * legDx + legDy * legDy) / fmaxf(fcStatusData.positionVelMission, ORBIT_SPEED_MIN);
-		orbitSetPhase(ORBIT_PHASE_RECENTER);
-	} else {
-		orbitBeginRestore(0);
-	}
 }
 
 static void orbitBeginSettle(void) {
@@ -276,20 +251,7 @@ static void runSequence(float dt) {
 			orbitStableTime = 0.0f;
 		}
 		if (orbitStableTime >= ORBIT_SETTLE_TIME) {
-			orbitBeginAfterSettle();
-		}
-		break;
-
-	case ORBIT_PHASE_RECENTER:
-		orbitRecenterTime += dt;
-		if (doOpNavigation(dt)) {
-			orbitBeginRestore(1);
-		} else if (orbitRecenterTime > orbitRecenterLimit) {
-			// Cut off: wind keeps the drone from settling inside the capture radius. Hand over to position hold
-			float rx = orbitCenterX - positionCordinateData.xPosition;
-			float ry = orbitCenterY - positionCordinateData.yPosition;
-			logString("[Orbit] recenter timeout, holding\n");
-			orbitBeginRestore((rx * rx + ry * ry) <= (ORBIT_RECENTER_HOLD_MAX_DIST * ORBIT_RECENTER_HOLD_MAX_DIST) ? 1 : 0);   // hold on the centre if close, else where it is
+			orbitBeginRestore();
 		}
 		break;
 
@@ -310,7 +272,6 @@ static void runSequence(float dt) {
 void initOrbitHelper(void) {
 	orbitPhase = ORBIT_PHASE_IDLE;
 	orbitComplete = 0;
-	orbitRecenter = 0;
 	orbitPrevValid = 0;
 	orbitSwept = 0.0f;
 	orbitStableTime = 0.0f;
@@ -337,9 +298,6 @@ uint8_t startOrbit(const ORBIT_PARAMS *p) {
 	if (p->iterations < 1 || p->iterations > ORBIT_MAX_ITERATIONS) {
 		return orbitReject(3);
 	}
-	if (p->hasCenter && !(isfinite(p->centerX) && isfinite(p->centerY))) {
-		return orbitReject(4);
-	}
 	if ((float) p->iterations * 2.0f * (float) M_PI * p->radius > ORBIT_MAX_ARC) {
 		return orbitReject(5);
 	}
@@ -350,47 +308,19 @@ uint8_t startOrbit(const ORBIT_PARAMS *p) {
 	float hx = cosApproxF(convertDegToRadF(h0));       // nose direction (north, east)
 	float hy = sinApproxF(convertDegToRadF(h0));
 
-	float cx, cy;
-	if (p->hasCenter) {
-		cx = p->centerX;
-		cy = p->centerY;
-	} else {
-		cx = x0 + p->radius * hx;             // one radius ahead of the nose: the drone is already on the circle
-		cy = y0 + p->radius * hy;
-	}
-
-	// Entry point: nearest point on the circle. At the centre itself, the point behind the nose (face in) or ahead of it
-	// (face out), so no turn is needed on the way
-	float dx = x0 - cx;
-	float dy = y0 - cy;
-	float d = fastSqrtf(dx * dx + dy * dy);
-	float ux, uy;
-	if (d >= ORBIT_MIN_DIST) {
-		ux = dx / d;
-		uy = dy / d;
-	} else if (p->faceOut) {
-		ux = hx;
-		uy = hy;
-	} else {
-		ux = -hx;
-		uy = -hy;
-	}
-	float entryX = cx + p->radius * ux;
-	float entryY = cy + p->radius * uy;
-	float ex = entryX - x0;
-	float ey = entryY - y0;
-	if (fastSqrtf(ex * ex + ey * ey) > ORBIT_MAX_ENTRY_DIST) {
-		return orbitReject(6);
-	}
+	// The centre is one radius ahead of the nose: the drone is already on the circle, so the entry point is where it is
+	float cx = x0 + p->radius * hx;
+	float cy = y0 + p->radius * hy;
+	float ux = -hx;                           // unit vector, centre -> drone
+	float uy = -hy;
 
 	orbitCenterX = cx;
 	orbitCenterY = cy;
-	orbitEntryX = entryX;
-	orbitEntryY = entryY;
+	orbitEntryX = x0;
+	orbitEntryY = y0;
 	orbitRadius = p->radius;
 	orbitDirection = p->ccw ? -1.0f : 1.0f;
 	orbitTargetAngle = (float) p->iterations * 2.0f * (float) M_PI;
-	orbitRecenter = p->recenter ? 1 : 0;
 	orbitOrigHeading = h0;
 	orbitFaceOffset = p->faceOut ? 180.0f : 0.0f;
 	// bearing from the entry point to the centre is the bearing of -u; calculateBearing() of a centre->drone vector gives exactly that
@@ -403,7 +333,7 @@ uint8_t startOrbit(const ORBIT_PARAMS *p) {
 	float latLimited = fastSqrtf(ORBIT_LAT_ACC * p->radius);
 	float yawLimited = ORBIT_YAW_FRACTION * convertDegToRadF(HEADING_COMMAND_ROTATION_RATE) * p->radius;
 	orbitOrbitSpeed = fminf(p->speed, fminf(latLimited, yawLimited));
-	logPrintf("[Orbit] R:%.1f requested:%.2f orbit:%.2f iter:%u face:%s dir:%s recenter:%u\n", p->radius, p->speed, orbitOrbitSpeed, (unsigned) p->iterations, p->faceOut ? "out" : "in", p->ccw ? "ccw" : "cw", (unsigned) orbitRecenter);
+	logPrintf("[Orbit] R:%.1f requested:%.2f orbit:%.2f iter:%u face:%s dir:%s\n", p->radius, p->speed, orbitOrbitSpeed, (unsigned) p->iterations, p->faceOut ? "out" : "in", p->ccw ? "ccw" : "cw");
 
 	orbitComplete = 0;
 	orbitSwept = 0.0f;

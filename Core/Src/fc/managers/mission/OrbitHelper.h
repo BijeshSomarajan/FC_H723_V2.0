@@ -4,7 +4,8 @@
 #include <stdint.h>
 
 /* Orbit: flies a circle around a centre point with the nose on the centre (face in) or away from it (face out).
- * Sequence: entry to the circle, align the nose, orbit, settle, optionally fly to the centre, restore the original heading.
+ * The drone is on the circle when it starts and the centre is one radius ahead of its nose. Sequence: entry, align the nose, orbit, settle,
+ * restore the original heading. The orbit ends where it started.
  * The helper knows nothing about RC, missions or the position manager's hold state. Callers start it, step it with
  * handleOrbit() every position cycle, and read isOrbitActive() / isOrbitComplete(). */
 
@@ -13,10 +14,6 @@ typedef struct {
 	float speed;           // m/s, mandatory (orbit speed is further limited by lateral acceleration and the heading slew rate)
 	uint8_t ccw;           // mandatory: 1 = counter-clockwise seen from above
 	uint8_t faceOut;       // optional, default 0 = face in (nose on the centre). 1 = face out (nose away from the centre)
-	uint8_t hasCenter;     // optional: 0 = the centre is one radius ahead of the current nose heading
-	float centerX;         // local frame, metres from home (x north, y east). Used when hasCenter = 1
-	float centerY;
-	uint8_t recenter;      // mandatory: 1 = fly to the centre after the last iteration, 0 = stay at the orbit end point
 	uint8_t iterations;    // mandatory
 } ORBIT_PARAMS;
 
@@ -32,7 +29,6 @@ uint8_t getOrbitPhase(void);                      // for logging
 #define ORBIT_MAX_RADIUS            10.0f   // m
 #define ORBIT_MAX_ITERATIONS        10
 #define ORBIT_MAX_ARC               650.0f  // m, total orbit path: 10 iterations at the maximum radius is 628 m
-#define ORBIT_MAX_ENTRY_DIST        60.0f   // m, max distance from the drone to the entry point
 #define ORBIT_SPEED_MIN             0.5f    // m/s
 #define ORBIT_SPEED_MAX             5.0f    // m/s
 
@@ -48,18 +44,12 @@ uint8_t getOrbitPhase(void);                      // for logging
 #define ORBIT_DONE_SPEED            0.5f    // m/s
 #define ORBIT_CMD_TAU               0.1f    // s, smoothing of the orbit velocity setpoint
 
-/* Speed cap for the recentre leg only (the entry leg keeps the requested speed). 0 = no cap. */
-#define ORBIT_RECENTER_MAX_SPEED    1.0f    // m/s
-/* Recentre cut-off: allowed time = MARGIN + FACTOR * (leg length / speed). Then the orbit switches to position hold and carries on with the restore */
-#define ORBIT_RECENTER_TIME_MARGIN  5.0f    // s
-#define ORBIT_RECENTER_TIME_FACTOR  2.0f
-#define ORBIT_RECENTER_HOLD_MAX_DIST 1.0f   // m, after a cut-off the hold is on the centre if the drone is within this, else where it is
 /* Entry cut-off: allowed time = MARGIN + FACTOR * (leg length / the speed the navigation flies). If the drone has not reached the entry point by then
  * the orbit is aborted: the circle is never started with an offset. The caller brings the drone to a controlled stop */
 #define ORBIT_ENTRY_TIME_MARGIN     10.0f   // s
 #define ORBIT_ENTRY_TIME_FACTOR     2.0f
 
-/* Entry and centre legs are flown by the mission navigation (MissionNavigationHelper): same speed profile, cross-track and capture test as a waypoint.
+/* The entry leg is flown by the mission navigation (MissionNavigationHelper): same speed profile, cross-track and capture test as a waypoint.
  * The leg speed is limited to the mission cruise speed. */
 
 /* Heading */
@@ -69,7 +59,7 @@ uint8_t getOrbitPhase(void);                      // for logging
 #define ORBIT_HDG_TRACK_K           1.0f    // 1/s, how strongly the model-driven nose target follows the measured bearing
 
 /* Settle after the last iteration */
-#define ORBIT_SETTLE_SPEED          0.4f    // m/s, wind-tolerant: the next step is a leg or a hold, both of which close the position error
+#define ORBIT_SETTLE_SPEED          0.4f    // m/s, wind-tolerant: the next step is a hold, which closes the position error
 #define ORBIT_SETTLE_TIME           0.3f    // s
 
 #endif

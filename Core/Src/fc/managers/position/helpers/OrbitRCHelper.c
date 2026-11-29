@@ -63,10 +63,6 @@ static void orbitRCOnPress(int8_t dir) {
 	p.speed = ORBIT_RC_SPEED;
 	p.ccw = (dir < 0) ? 0 : 1;
 	p.faceOut = orbitRCReadFaceOut();
-	p.hasCenter = 0;                              // one radius ahead of the nose
-	p.centerX = 0.0f;
-	p.centerY = 0.0f;
-	p.recenter = ORBIT_RC_RECENTER;
 	p.iterations = ORBIT_RC_ITERATIONS;
 	if (startOrbit(&p)) {                         // a rejection is logged by the helper: a new press is needed
 		fcStatusData.isOrbitModeActive = 1;

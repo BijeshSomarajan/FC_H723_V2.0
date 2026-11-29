@@ -47,6 +47,9 @@ float positionMgrSettleStableTime = 0.0f;
 uint8_t positionMgrWasMissionOrRTHActive = 0;
 
 float positionMgrBrakeVx, positionMgrBrakeVy, positionMgrBrakeAccFFx, positionMgrBrakeAccFFy;
+/* Brake entry (release from a fast move): deceleration currently applied along the direction of travel, time spent, active flag */
+float positionMgrBrakeEntryAccel = 0.0f, positionMgrBrakeEntryTime = 0.0f;
+uint8_t positionMgrBrakeEntryActive = 0;
 void managePositionTask(void);
 
 float positionCruiseSpeed = POSITION_MGR_CRUISE_SPEED_MIN;
@@ -158,8 +161,52 @@ void setPositionAccelFeedforward(float axEarth, float ayEarth) {
 	positionMgrBrakeAccFFy = ayEarth;
 }
 
+/** Starts the brake entry when the release speed is above BRAKE_MAX_VELOCITY. Called when braking begins. */
+__ATTR_ITCM_TEXT
+static void startBrakeEntry(void) {
+	float speed = fastSqrtf(positionMgrBrakeVx * positionMgrBrakeVx + positionMgrBrakeVy * positionMgrBrakeVy);
+	positionMgrBrakeEntryAccel = 0.0f;
+	positionMgrBrakeEntryTime = 0.0f;
+	positionMgrBrakeEntryActive = (speed > POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY + 0.001f);
+}
+
+/** One step of the brake entry. Returns 1 while it is running (the caller then skips the normal ramp). */
+__ATTR_ITCM_TEXT
+static uint8_t doBrakeEntry(float dt) {
+	float speed = fastSqrtf(positionMgrBrakeVx * positionMgrBrakeVx + positionMgrBrakeVy * positionMgrBrakeVy);
+	float remaining = speed - POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY;
+	positionMgrBrakeEntryTime += dt;
+
+	if (remaining <= 0.001f || positionMgrBrakeEntryTime >= POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MAX_TIME) {
+		positionMgrBrakeEntryActive = 0;
+		if (remaining > 0.0f) {         // safety cap reached, fall back to the old clamp
+			float scale = POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY / speed;
+			positionMgrBrakeVx *= scale;
+			positionMgrBrakeVy *= scale;
+		}
+		return 0;
+	}
+	/* Deceleration wanted: the firmest allowed, eased down so that it has reached the tail ramp value when the speed gets to BRAKE_MAX_VELOCITY */
+	float easeLimit = fmaxf(fastSqrtf(2.0f * POSITION_MGR_POS_HOLD_BRAKE_ENTRY_JERK * remaining), positionMgrBrakeDecel);
+	float wanted = fminf(POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL, easeLimit);
+	float maxChange = POSITION_MGR_POS_HOLD_BRAKE_ENTRY_JERK * dt;
+	positionMgrBrakeEntryAccel += constrainToRangeF(wanted - positionMgrBrakeEntryAccel, -maxChange, maxChange);
+
+	float newSpeed = fmaxf(speed - positionMgrBrakeEntryAccel * dt, POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY);
+	float scale = newSpeed / speed;
+	positionMgrBrakeVx *= scale;
+	positionMgrBrakeVy *= scale;
+	positionMgrBrakeAccFFx = -(positionMgrBrakeVx / newSpeed) * positionMgrBrakeEntryAccel;
+	positionMgrBrakeAccFFy = -(positionMgrBrakeVy / newSpeed) * positionMgrBrakeEntryAccel;
+	setExpectedPositionVelocity(dt, positionMgrBrakeVx, positionMgrBrakeVy);   // limited by the position PID limit, raise that limit if releases above it should start smoothly
+	return 1;
+}
+
 __ATTR_ITCM_TEXT
 void doBraking(float dt) {
+	if (positionMgrBrakeEntryActive && doBrakeEntry(dt)) {
+		return;     // fast release: eased deceleration, the braking timeout does not run yet
+	}
 	positionMgrPosHoldElapseDtSum += dt;
 	float step = positionMgrBrakeDecel * dt; /* new define, 1.0f */
 	positionMgrBrakeVx -= constrainToRangeF(positionMgrBrakeVx, -step, step);
@@ -307,11 +354,20 @@ void updatePositionCordinateCommand(float dt) {
 	if (isNavModeActive() || isRTHModeActive() || isMissionModeActive()) {
 		switch (fcStatusData.postionHoldState) {
 		case POS_HOLD_STATE_IDLE:
-			resetPositionCommands();
+			if (isCruiseModeActive()) {
+				// Released from cruise: keep the running velocity controller. Its integrator carries the tilt that holds the speed, so the tilt does not snap to zero at release
+				positionCommandData.targetXVel = 0.0f;
+				positionCommandData.targetYVel = 0.0f;
+				fcStatusData.isMissionComplete = 0;
+				positionMgrPosHoldElapseDtSum = 0.0f;
+			} else {
+				resetPositionCommands();
+			}
 			resetBrakingStates();
 			positionMgrSettleStableTime = 0.0f;
 			positionMgrBrakeVx = positionCordinateData.xVelocity;
 			positionMgrBrakeVy = positionCordinateData.yVelocity;
+			startBrakeEntry();
 			fcStatusData.postionHoldState = POS_HOLD_STATE_BRAKING;
 			break;
 		case POS_HOLD_STATE_BRAKING:
