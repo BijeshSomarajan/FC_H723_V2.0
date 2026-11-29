@@ -121,10 +121,13 @@ void doAttitudeAngleControl(float dt) {
 	if (!fcStatusData.hasCrashed && fcStatusData.canFly && fcStatusData.throttlePercent > ATTITUDE_CONTROL_MIN_TH_PERCENT) {
 		float expectedPitch = 0;
 		float expectedRoll = 0;
+		//No position correction before lift-off, the hold must not tilt the aircraft on the ground
+		float posPitchCmd = fcStatusData.isFlying ? positionCommandData.pitchCommand : 0.0f;
+		float posRollCmd = fcStatusData.isFlying ? positionCommandData.rollCommand : 0.0f;
 		//Cruise mode translates the stick movements to velocity commands
 		if (isCruiseModeActive()) {
-			expectedPitch = -positionCommandData.pitchCommand;
-			expectedRoll = positionCommandData.rollCommand;
+			expectedPitch = -posPitchCmd;
+			expectedRoll = posRollCmd;
 		} else {
 			//expectedPitch = (-(float) rcData.RC_EFFECTIVE_DATA[RC_PITCH_CHANNEL_INDEX]) - positionCommandData.pitchCommand;
 			//expectedRoll = (float) rcData.RC_EFFECTIVE_DATA[RC_ROLL_CHANNEL_INDEX] + positionCommandData.rollCommand;
@@ -135,8 +138,8 @@ void doAttitudeAngleControl(float dt) {
 				float f = stickFwd, r = stickRight;
 				convertEarthToBodyCordinates(f, r, sensorAttitudeData.heading - fcStatusData.headingHomeRef, &stickFwd, &stickRight);
 			}
-			expectedPitch = -stickFwd - positionCommandData.pitchCommand;
-			expectedRoll = stickRight + positionCommandData.rollCommand;
+			expectedPitch = -stickFwd - posPitchCmd;
+			expectedRoll = stickRight + posRollCmd;
 		}
 
 		float expectedYaw = ((float) rcData.RC_EFFECTIVE_DATA[RC_YAW_CHANNEL_INDEX]);

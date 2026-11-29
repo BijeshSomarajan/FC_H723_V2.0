@@ -74,6 +74,12 @@ static void navigateToWaypoint(float dt) {
 	if (distance > POSITION_MISSION_WP_STOP_RADIUS) {
 		float invDist = 1.0f / distance;
 		float remainingDistance = distance - POSITION_MISSION_WP_STOP_RADIUS;
+		// Lead: the velocity loop lags the command, so the drone keeps travelling for about this long after the command drops.
+		// Brake as if the target were that much nearer, at the speed we are commanding now. 0 = off.
+		if (POSITION_MISSION_BRAKE_LEAD_TIME > 0.0f) {
+			float cmdSpeed = fastSqrtf(missionVxCommand * missionVxCommand + missionVyCommand * missionVyCommand);
+			remainingDistance = fmaxf(remainingDistance - POSITION_MISSION_BRAKE_LEAD_TIME * cmdSpeed, 0.0f);
+		}
 		float brakingSpeed = fastSqrtf(2.0f * POSITION_MISSION_BRAKE_DECEL * remainingDistance);
 		float targetSpeed = fminf(fcStatusData.positionVelMission, brakingSpeed);
 
@@ -253,29 +259,46 @@ void loadNavCordinates() {
 }
 
 /**
+ * Navigation owned by an operation (soft RTH, orbit legs): retargets the navigation to a point in the local frame
+ * (metres from home, x north, y east) with the mission's own leg flying: sqrt braking profile, cross-track correction,
+ * and the capture test of a waypoint. The speed is limited to the mission cruise speed.
+ * The caller owns the heading: this does not touch the heading command.
+ */
+__ATTR_ITCM_TEXT
+void startOpNavigation(float posX, float posY, float speed) {
+	setNavTarget(posX, posY, speed, 0);
+	missionVxCommand = positionCordinateData.xVelocity;
+	missionVyCommand = positionCordinateData.yVelocity;
+}
+
+/** Flies toward the target of startOpNavigation(). Returns 1 once it is reached (same test as a waypoint). */
+__ATTR_ITCM_TEXT
+uint8_t doOpNavigation(float dt) {
+	navigateToWaypoint(dt);              // plain leg, no course-lock turn/hold
+	return checkNavCompletion(dt);
+}
+
+/**
  * Soft RTH (mission operation): retargets the navigation to the home point.
- * The operation then flies the leg through doOpNavigation().
+ * The operation then flies the leg through doRTHOpNavigation().
  */
 __ATTR_ITCM_TEXT
 void startRTHOpNavigation(void) {
 	float posX, posY;
 	convertGNSSToXYCordinates(fcStatusData.positionLatHome, fcStatusData.positionLongHome, fcStatusData.positionLatHome, fcStatusData.positionLongHome, &posX, &posY);
-	setNavTarget(posX, posY, missionRTHSpeed, 0);
+	startOpNavigation(posX, posY, missionRTHSpeed);
 	cancelHeadingCommand();   // no course lock on the way home: the nose keeps its heading
-	missionVxCommand = positionCordinateData.xVelocity;
-	missionVyCommand = positionCordinateData.yVelocity;
 }
 
 /**
- * Navigation owned by an operation (soft RTH): flies toward the current navigation target
- * and returns 1 once it is reached. The target is loaded by the operation's start (loadNavHome).
+ * Navigation owned by the soft RTH operation: flies toward the current navigation target
+ * and returns 1 once it is reached. The target is loaded by startRTHOpNavigation().
  */
 __ATTR_ITCM_TEXT
 uint8_t doRTHOpNavigation(float dt) {
 	uint8_t navCompletionStatus = 0;
 	if (fcStatusData.isFlying && fcStatusData.isPositionHomeSet) {
-		navigateToWaypoint(dt);              // plain leg, no course-lock turn/hold
-		navCompletionStatus = checkNavCompletion(dt);
+		navCompletionStatus = doOpNavigation(dt);
 	} else {
 		navCompletionStatus = 1;
 	}

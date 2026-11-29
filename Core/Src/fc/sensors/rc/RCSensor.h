@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <inttypes.h>
 
-#define RC_CHANNEL_COUNT 10
+#define RC_CHANNEL_COUNT 16
 #define RC_CHANNEL_MAX_INDEX (RC_CHANNEL_COUNT-1)
 #define RC_CHANNEL_DEAD_BAND 3
 
@@ -37,7 +37,10 @@
 #define RC_START_CHANNEL_INDEX        	 6 //Channel 7  //SC    //Off/Start/Headless
 #define RC_RTH_CHANNEL_INDEX         	 7 //Channel 8  //SD Off/RTH
 #define RC_TOFF_AND_LAND_CHANNEL_INDEX   8 //Channel 9  //SE Press button ( 2Sec Land , 5 Sec Take Off )
-#define RC_POI_CHANNEL_INDEX             9 //Channel 10 //S1 Vario
+
+#define RC_ORBIT_RADIUS_CHANNEL_INDEX     9 //Channel 10 //S1 Vario
+#define RC_ORBIT_DIRECTION_CHANNEL_INDEX  10 //Channel 11 //Trim roll
+#define RC_ORBIT_FACE_CHANNEL_INDEX       11 //Channel 12 //Trim pitch
 
 #endif
 

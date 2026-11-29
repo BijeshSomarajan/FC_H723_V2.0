@@ -18,13 +18,14 @@
 #include "../../timers/DeltaTimer.h"
 #include "../../timers/Scheduler.h"
 #include "../../util/MathUtil.h"
+#include "../attitude/helpers/HeadingCommandHelper.h"
 #include "../mission/MissionManager.h"
 #include "estimator/PositionEstimator.h"
 #include "estimator/PositionEstimatorHelper.h"
 #include "estimator/VenturiBiasEstimator.h"
+#include "helpers/OrbitRCHelper.h"
 #include "helpers/PositionManagerHelper.h"
 #include "helpers/PositionManagerHomeAquisitionHelper.h"
-#include "helpers/POIHelper.h"
 
 LOWPASSFILTER positionMgrAccXLPF, positionMgrAccYLPF, positionMgrAccZLPF;
 LOWPASSFILTER positionMgrVelXLPF, positionMgrVelYLPF, positionMgrVelZLPF;
@@ -242,11 +243,38 @@ void updatePositionReferenceWithLead(float vx, float vy, float leadTimeS) {
 	}
 }
 
+/** A pilot stick touch aborts a running Orbit or mission. RTH is not aborted: it pauses and resumes as before.
+ *  The mission mode is switched off, so the mission restarts only when the app starts it again. A heading adjustment in
+ *  progress is cancelled and the heading the nose has now is kept. Returns 1 if something was aborted. */
+__ATTR_ITCM_TEXT
+static uint8_t abortOrbitAndMission(void) {
+	uint8_t aborted = 0;
+	if (fcStatusData.isOrbitModeActive) {
+		cancelOrbitRC();                    // clears the request, cancels the orbit and keeps the heading
+		aborted = 1;
+	}
+	if (isMissionModeActive() && !isRTHModeActive()) {
+		abortMission();                     // mission flag, states, Orbit operation, heading command and the complete latch
+		aborted = 1;
+	}
+	if (aborted) {
+		if (fcStatusData.isHeadingChangeModeActive) {
+			cancelHeadingCommand();
+		}
+		fcStatusData.headingRef = sensorAttitudeData.heading;   // keep the heading the nose has now, not the slewed reference
+		fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;    // controlled stop: brake, settle and lock here
+	}
+	return aborted;
+}
+
 __ATTR_ITCM_TEXT
 void updatePositionCordinateCommand(float dt) {
 
+	if (!rcData.pitchCentered || !rcData.rollCentered || !rcData.yawCentered) {
+		abortOrbitAndMission();
+	}
+
 	if (!rcData.pitchCentered || !rcData.rollCentered) {
-		resetPOIStates();                   // a stick touch cancels POI: controlled stop, latched off until the switch is cycled
 		if (isCruiseModeActive()) {
 			manageCruiseCommand(dt);
 		} else {
@@ -259,12 +287,13 @@ void updatePositionCordinateCommand(float dt) {
 	}
 
 	if (!isRTHModeActive() && !isMissionModeActive()) {
-		if (positionMgrWasMissionOrRTHActive && !fcStatusData.isMissionComplete) {
-			updatePositionReference();
-		}
-		positionMgrWasMissionOrRTHActive = 0;
-		if (!isPOIModeActive()) {
-			resetMissionStates(1);
+		if (positionMgrWasMissionOrRTHActive) {
+			// Falling edge of RTH / mission, handled once. A completed mission has already set the reference to its final waypoint.
+			if (!fcStatusData.isMissionComplete) {
+				updatePositionReference();
+			}
+			resetMissionStates(1);          // clears RTH flags and mission state so RTH can start again. It also cancels the heading command and an Orbit operation, so never per tick
+			positionMgrWasMissionOrRTHActive = 0;
 		}
 	} else {
 		positionMgrWasMissionOrRTHActive = 1;
@@ -273,11 +302,9 @@ void updatePositionCordinateCommand(float dt) {
 		}
 	}
 
-	if (!isPOIModeActive()) {
-		resetPOIStates();                   // edge-acting: stops a running POI, then re-arms (switch low) or latches off (switch high)
-	}
+	updateOrbitRC(dt);                      // radio press detection (starts an orbit when LOCKED) and dropping a request that RTH, a mission or lost navigation took over
 
-	if (isNavModeActive() || isRTHModeActive() || isMissionModeActive() || isPOIModeActive()) {
+	if (isNavModeActive() || isRTHModeActive() || isMissionModeActive()) {
 		switch (fcStatusData.postionHoldState) {
 		case POS_HOLD_STATE_IDLE:
 			resetPositionCommands();
@@ -320,9 +347,12 @@ void updatePositionCordinateCommand(float dt) {
 			resetBrakingStates();
 			if ((isRTHModeActive() || isMissionModeActive()) && !fcStatusData.isMissionComplete) {
 				handleMission(dt);
-			} else if (isPOIModeActive()) {
-				handlePOI(dt);
+			} else if (isOrbitModeActive()) {
+				handleOrbitRC(dt);
 			} else {
+				if (!fcStatusData.isFlying) {
+					updatePositionReference();      // on the ground: follow the aircraft, so the hold starts from where it lifts off
+				}
 				controlPositionCordinatesWithGains(dt, fcStatusData.positionXRef, fcStatusData.positionYRef, 1.0f);
 			}
 			break;
@@ -334,6 +364,7 @@ void updatePositionCordinateCommand(float dt) {
 		fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 		resetPositionCommands();
 		resetMissionStates(1);
+		cancelOrbitRC();
 	}
 }
 
@@ -465,7 +496,7 @@ void resetPositionManager(uint8_t hard) {
 	fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 
 	resetMissionStates(1);
-	resetPOIStates();
+	cancelOrbitRC();
 
 	fcStatusData.isFailSafeModeActive = 0;
 
