@@ -12,19 +12,19 @@
 #include "../../logger/Logger.h"
 #include "../../memory/Memory.h"
 #include "../../sensors/attitude/AttitudeSensor.h"
-#include "../../sensors/groundStation/GroundStationSensor.h"
 #include "../../sensors/position/GNSS.h"
 #include "../../sensors/rc/RCSensor.h"
 #include "../../status/FCStatus.h"
 #include "../../timers/DeltaTimer.h"
 #include "../../timers/Scheduler.h"
 #include "../../util/MathUtil.h"
+#include "../mission/MissionManager.h"
 #include "estimator/PositionEstimator.h"
 #include "estimator/PositionEstimatorHelper.h"
 #include "estimator/VenturiBiasEstimator.h"
 #include "helpers/PositionManagerHelper.h"
 #include "helpers/PositionManagerHomeAquisitionHelper.h"
-#include "helpers/PositionMissionHelper.h"
+#include "helpers/POIHelper.h"
 
 LOWPASSFILTER positionMgrAccXLPF, positionMgrAccYLPF, positionMgrAccZLPF;
 LOWPASSFILTER positionMgrVelXLPF, positionMgrVelYLPF, positionMgrVelZLPF;
@@ -40,11 +40,15 @@ uint8_t postionEKFZIndex = POS_EKF_Z_AXIS * POS_EKF_AXIS_DIM;
 float postionMgrRateDtSum, postionMgrPositionDtSum;
 float positionMgrPosHoldElapseDtSum;
 float positionMgrPosHoldRatePIDGain;
+float positionMgrSettleStableTime = 0.0f;
+
+/* Previous-cycle state of "RTH or mission active", used to detect the moment one of them ends */
+uint8_t positionMgrWasMissionOrRTHActive = 0;
 
 float positionMgrBrakeVx, positionMgrBrakeVy, positionMgrBrakeAccFFx, positionMgrBrakeAccFFy;
 void managePositionTask(void);
-void groundStationMissionCallBack(uint8_t action);
 
+float positionCruiseSpeed = POSITION_MGR_CRUISE_SPEED_MIN;
 float positionMgrBrakeDecel = POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX;
 
 uint8_t initPositionManager(void) {
@@ -57,17 +61,13 @@ uint8_t initPositionManager(void) {
 		return 0;
 	}
 
-	status = initGroundStationSensor(groundStationMissionCallBack);
-	if (status) {
-		logString("[Position Manager] Ground station Init > Success\n");
-	} else {
-		logString("[Position Manager] Ground station Init > Failed!\n");
-		return 0;
-	}
-
 	status = positionEKFInit(&positionEkf) && initVenturiBiasEstimator();
 	if (status) {
 		logString("[Position Manager] EKF Init > Success\n");
+
+		initPosEstimationHelper();
+
+		logString("[Position Manager] Pos Estimation Helper Init > Success\n");
 
 		lowPassFilterInit(&positionMgrAccXLPF, POSITION_MGR_X_EST_OUTPUT_ACC_LPF_FREQ);
 		lowPassFilterInit(&positionMgrAccYLPF, POSITION_MGR_Y_EST_OUTPUT_ACC_LPF_FREQ);
@@ -82,12 +82,11 @@ uint8_t initPositionManager(void) {
 
 		initPositionControl(POSITION_MANAGEMENT_POSITION_CONTROL_FREQUENCY, POSITION_MANAGEMENT_RATE_CONTROL_FREQUENCY);
 
-		initPositionMissionHelper();
-
 		positionMgrBrakeDecel = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_DECEL_ADDR));
-		if (positionMgrBrakeDecel > POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX) {
-			positionMgrBrakeDecel = POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX;
-		}
+		positionMgrBrakeDecel = constrainToRangeF(positionMgrBrakeDecel, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MIN, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX);
+
+		positionCruiseSpeed = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_CRUISE_SPEED_ADDR));
+		positionCruiseSpeed = constrainToRangeF(positionCruiseSpeed, POSITION_MGR_CRUISE_SPEED_MIN, POSITION_MGR_CRUISE_SPEED_MAX);
 
 	} else {
 		logString("[Position Manager] EKF Init > Failed\n");
@@ -139,7 +138,7 @@ void resetPositionCommands() {
 	positionCommandData.rollCommand = 0.0f;
 	positionCommandData.targetXVel = 0.0f;
 	positionCommandData.targetYVel = 0.0f;
-	fcStatusData.isNavMissionComplete = 0;
+	fcStatusData.isMissionComplete = 0;
 	positionMgrPosHoldElapseDtSum = 0.0f;
 	resetPositionControl(1);
 }
@@ -150,6 +149,12 @@ void resetBrakingStates() {
 	positionMgrBrakeVy = 0;
 	positionMgrBrakeAccFFx = 0;
 	positionMgrBrakeAccFFy = 0;
+}
+
+__ATTR_ITCM_TEXT
+void setPositionAccelFeedforward(float axEarth, float ayEarth) {
+	positionMgrBrakeAccFFx = axEarth;
+	positionMgrBrakeAccFFy = ayEarth;
 }
 
 __ATTR_ITCM_TEXT
@@ -175,6 +180,7 @@ void doBraking(float dt) {
 		positionMgrPosHoldElapseDtSum = 0.0f;
 		resetBrakingStates();
 		resetPositionControl(1);
+		positionMgrSettleStableTime = 0.0f;
 		fcStatusData.postionHoldState = POS_HOLD_STATE_SETTLING;
 	}
 }
@@ -182,7 +188,7 @@ void doBraking(float dt) {
 __ATTR_ITCM_TEXT
 void updatePositionRateCommand(float dt) {
 	if (isNavModeActive()) {
-		if (isNavCruiseModeActive() || fcStatusData.postionHoldState == POS_HOLD_STATE_SETTLING || fcStatusData.postionHoldState == POS_HOLD_STATE_BRAKING || fcStatusData.postionHoldState == POS_HOLD_STATE_LOCKED) {
+		if (isCruiseModeActive() || fcStatusData.postionHoldState == POS_HOLD_STATE_SETTLING || fcStatusData.postionHoldState == POS_HOLD_STATE_BRAKING || fcStatusData.postionHoldState == POS_HOLD_STATE_LOCKED) {
 			controlPositionRateWithGains(dt, 1.0f, 1.0f, 1.0f, positionMgrBrakeAccFFx, positionMgrBrakeAccFFy);
 			float pitchCommand, rollCommand;
 			convertEarthToBodyCordinates(controlData.positionXControl, controlData.positionYControl, sensorAttitudeData.heading, &pitchCommand, &rollCommand);
@@ -199,6 +205,11 @@ void updatePositionRateCommand(float dt) {
 }
 
 __ATTR_ITCM_TEXT
+float getMaxCruiseSpeed() {
+	return positionCruiseSpeed;
+}
+
+__ATTR_ITCM_TEXT
 void manageCruiseCommand(float dt) {
 	float maxSpeed = getMaxCruiseSpeed();
 	float rcStickMaxScale = (float) RC_CHANNEL_DELTA_VALUE * 0.5f;
@@ -208,7 +219,11 @@ void manageCruiseCommand(float dt) {
 	float expectedRollVel = normalizedRoll * maxSpeed;
 	float xVel = 0;
 	float yVel = 0;
-	convertBodyToEarthCordinates(expectedPitchVel, expectedRollVel, sensorAttitudeData.heading, &xVel, &yVel);
+
+	//Headless mode rotation
+	float refHeading = fcStatusData.isHeadlessModeActive == 1 ? fcStatusData.headingHomeRef : sensorAttitudeData.heading;
+	convertBodyToEarthCordinates(expectedPitchVel, expectedRollVel, refHeading, &xVel, &yVel);
+
 	setExpectedPositionVelocity(dt, xVel, yVel);
 	updatePositionReference();
 	positionCommandData.targetXVel = xVel;
@@ -216,29 +231,58 @@ void manageCruiseCommand(float dt) {
 }
 
 __ATTR_ITCM_TEXT
+void updatePositionReferenceWithLead(float vx, float vy, float leadTimeS) {
+	if (fcStatusData.canFly && isNavDataReliable() && isPositionHomeSet()) {
+		fcStatusData.positionXRef = positionCordinateData.xPosition + vx * leadTimeS;
+		fcStatusData.positionYRef = positionCordinateData.yPosition + vy * leadTimeS;
+	} else {
+		// Guard failed: never leave a stale reference behind, hold where the drone is
+		fcStatusData.positionXRef = positionCordinateData.xPosition;
+		fcStatusData.positionYRef = positionCordinateData.yPosition;
+	}
+}
+
+__ATTR_ITCM_TEXT
 void updatePositionCordinateCommand(float dt) {
+
 	if (!rcData.pitchCentered || !rcData.rollCentered) {
-		if (isNavCruiseModeActive()) {
+		resetPOIStates();                   // a stick touch cancels POI: controlled stop, latched off until the switch is cycled
+		if (isCruiseModeActive()) {
 			manageCruiseCommand(dt);
 		} else {
 			resetPositionCommands();
 		}
 		resetBrakingStates();
+		positionMgrSettleStableTime = 0.0f;
 		fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 		return;
 	}
 
-	if (!isNavRTHModeActive() && !isNavMissionModeActive()) {
-		resetNavMissionStates(); //Clears RTH states also.
-	} else if (!isNavRTHModeActive()) {
-		resetNavRTHStates();
+	if (!isRTHModeActive() && !isMissionModeActive()) {
+		if (positionMgrWasMissionOrRTHActive && !fcStatusData.isMissionComplete) {
+			updatePositionReference();
+		}
+		positionMgrWasMissionOrRTHActive = 0;
+		if (!isPOIModeActive()) {
+			resetMissionStates(1);
+		}
+	} else {
+		positionMgrWasMissionOrRTHActive = 1;
+		if (!isRTHModeActive()) {
+			resetRTHStates();
+		}
 	}
 
-	if (isNavModeActive() || isNavRTHModeActive() || isNavMissionModeActive()) {
+	if (!isPOIModeActive()) {
+		resetPOIStates();                   // edge-acting: stops a running POI, then re-arms (switch low) or latches off (switch high)
+	}
+
+	if (isNavModeActive() || isRTHModeActive() || isMissionModeActive() || isPOIModeActive()) {
 		switch (fcStatusData.postionHoldState) {
 		case POS_HOLD_STATE_IDLE:
 			resetPositionCommands();
 			resetBrakingStates();
+			positionMgrSettleStableTime = 0.0f;
 			positionMgrBrakeVx = positionCordinateData.xVelocity;
 			positionMgrBrakeVy = positionCordinateData.yVelocity;
 			fcStatusData.postionHoldState = POS_HOLD_STATE_BRAKING;
@@ -246,21 +290,38 @@ void updatePositionCordinateCommand(float dt) {
 		case POS_HOLD_STATE_BRAKING:
 			doBraking(dt);
 			break;
-		case POS_HOLD_STATE_SETTLING:
+		case POS_HOLD_STATE_SETTLING: {
 			positionMgrPosHoldElapseDtSum += dt;
 			resetBrakingStates();
 			setExpectedPositionVelocity(dt, 0.0f, 0.0f);
-			if ((positionMgrPosHoldElapseDtSum >= POSITION_MGR_POS_HOLD_BRAKE_SETTLING_PERIOD && getGroundSpeed() <= 2.0f * POSITION_MGR_POS_HOLD_BRAKE_MIN_GROUND_SPEED) || positionMgrPosHoldElapseDtSum >= POSITION_MGR_POS_HOLD_SETTLING_TIMEOUT) {
-				updatePositionReference();
+
+			uint8_t slow = (getGroundSpeed() <= 2.0f * POSITION_MGR_POS_HOLD_BRAKE_MIN_GROUND_SPEED);
+			uint8_t steady = (fabsf(positionCordinateData.xAcceleration) < POSITION_MGR_POS_HOLD_LATCH_ACC_MAX) && (fabsf(positionCordinateData.yAcceleration) < POSITION_MGR_POS_HOLD_LATCH_ACC_MAX);
+
+			if (slow && steady) {
+				positionMgrSettleStableTime += dt;
+			} else {
+				positionMgrSettleStableTime = 0.0f;
+			}
+			uint8_t settled = (positionMgrSettleStableTime >= POSITION_MGR_POS_HOLD_LATCH_STABLE_TIME_S);
+			if ((positionMgrPosHoldElapseDtSum >= POSITION_MGR_POS_HOLD_BRAKE_SETTLING_PERIOD && settled) || positionMgrPosHoldElapseDtSum >= POSITION_MGR_POS_HOLD_SETTLING_TIMEOUT) {
+				updatePositionReferenceWithLead(positionCordinateData.xVelocity, positionCordinateData.yVelocity, POSITION_MGR_POS_HOLD_LATCH_LEAD_TIME_S);
 				resetPositionControl(1);
+				if ((isRTHModeActive() || isMissionModeActive()) && !fcStatusData.isMissionComplete) {
+					missionPositionRelock();
+				}
 				positionMgrPosHoldElapseDtSum = 0.0f;
+				positionMgrSettleStableTime = 0.0f;
 				fcStatusData.postionHoldState = POS_HOLD_STATE_LOCKED;
 			}
 			break;
+		}
 		case POS_HOLD_STATE_LOCKED:
 			resetBrakingStates();
-			if ((isNavRTHModeActive() || isNavMissionModeActive()) && !fcStatusData.isNavMissionComplete) {
-				handleNavMission(dt);
+			if ((isRTHModeActive() || isMissionModeActive()) && !fcStatusData.isMissionComplete) {
+				handleMission(dt);
+			} else if (isPOIModeActive()) {
+				handlePOI(dt);
 			} else {
 				controlPositionCordinatesWithGains(dt, fcStatusData.positionXRef, fcStatusData.positionYRef, 1.0f);
 			}
@@ -268,15 +329,17 @@ void updatePositionCordinateCommand(float dt) {
 		}
 	} else {
 		positionMgrPosHoldElapseDtSum = 0;
+		positionMgrSettleStableTime = 0.0f;
+		positionMgrWasMissionOrRTHActive = 0;
 		fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 		resetPositionCommands();
-		resetNavMissionStates();
+		resetMissionStates(1);
 	}
 }
 
 __ATTR_ITCM_TEXT
 void managePositionTask(void) {
-	if (!fcStatusData.hasCrashed) {
+	if (!fcStatusData.isConfigMode && !fcStatusData.hasCrashed) {
 		float dt = getDeltaTime(POSITION_MANAGER_TASK_TIMER_CHANNEL);
 		dt = constrainToRangeF(dt, POSITION_MANAGEMENT_TASK_PERIOD * 0.001f, POSITION_MANAGEMENT_TASK_PERIOD * 4.0f);
 
@@ -361,7 +424,7 @@ void loadAndProcessGNSSData() {
 
 __ATTR_ITCM_TEXT
 void doPositionManagement() {
-	if (fcStatusData.hasCrashed) {
+	if (fcStatusData.isConfigMode || fcStatusData.hasCrashed) {
 		resetPositionManager(0);
 	} else if (fcStatusData.canStabilize && !positionManagerWasInStabMode) {
 		resetPositionManager(0);
@@ -395,11 +458,14 @@ void resetPositionManager(uint8_t hard) {
 	positionCommandData.pitchCommand = 0.0f;
 	positionCommandData.rollCommand = 0.0f;
 
+	positionMgrSettleStableTime = 0.0f;
+	positionMgrWasMissionOrRTHActive = 0;
 	positionMgrPosHoldElapseDtSum = 0;
 	positionMgrPosHoldRatePIDGain = 1.0f;
 	fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 
-	resetNavMissionStates();
+	resetMissionStates(1);
+	resetPOIStates();
 
 	fcStatusData.isFailSafeModeActive = 0;
 

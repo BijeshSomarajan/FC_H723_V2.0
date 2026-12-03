@@ -53,7 +53,11 @@ float altMgrAltSpeedGain = ALT_MGR_ALT_SPEED_GAIN_MAX; //Meter Per Sec
 
 uint8_t wasLandingModeActive = 0;
 uint8_t wasTakeOffModeActive = 0;
+uint8_t wasAltChangeModeActive = 0;
+
 float altMgrTakeOffCommandAlt = 2.0f; //mts
+float altMgrTiltCompGain = ALT_MGR_TILT_COMP_GAIN;
+float altMgrTiltCompFadeTau = ALT_MGR_TILT_COMP_TAU_FADE;
 
 void startAltitudeSensorsRead(void);
 void manageAltitudeTask(void);
@@ -81,12 +85,21 @@ uint8_t initAltitudeManager(void) {
 		fcStatusData.altitudeHoldState = ALT_HOLD_STATE_IDLE;
 
 		altMgrAltSpeedGain = get1KXScaledCalibrationValue(CALIB_PROP_ALT_HOLD_SPEED_ADDR);
-		if (altMgrAltSpeedGain <= 0.0f || altMgrAltSpeedGain >= ALT_MGR_ALT_SPEED_GAIN_MAX) {
-			altMgrAltSpeedGain = ALT_MGR_ALT_SPEED_GAIN_MAX;
-		}
+		altMgrAltSpeedGain = constrainToRangeF(altMgrAltSpeedGain, 0.0001f, ALT_MGR_ALT_SPEED_GAIN_MAX);
 
 		altMgrTakeOffCommandAlt = get100XScaledCalibrationValue(CALIB_PROP_ALT_HOLD_LIFT_OFF_ALT_ADDR);
 
+		altMgrTiltCompGain = get1KXScaledCalibrationValue(CALIB_PROP_TILT_COMP_GAIN_ADDR);
+		altMgrTiltCompGain = constrainToRangeF(altMgrTiltCompGain, 0, ALT_MGR_TILT_COMP_GAIN * 10);
+
+		altMgrTiltCompFadeTau = get1KXScaledCalibrationValue(CALIB_PROP_TILT_COMP_FALL_TAU_ADDR);
+		altMgrTiltCompFadeTau = constrainToRangeF(altMgrTiltCompFadeTau, 0.0001f, ALT_MGR_TILT_COMP_TAU_FADE * 10);
+
+		char buf[128];
+		sprintf(buf, "[Altitude Manager] AltSpeedGain=%.2f, TiltCompGain:=%.2f, TiltCompFadeTau=%.2f\n", altMgrAltSpeedGain, altMgrTiltCompGain, altMgrTiltCompFadeTau);
+		logString(buf);
+
+		initAltCommandHelper(altMgrTakeOffCommandAlt);
 		initAltitudeControl();
 	} else {
 		logString("[Altitude Manager] Init > Failed!\n");
@@ -114,7 +127,7 @@ void updateFlyingStatus(float dt) {
 		altMgrCurrentTiltCompThDelta = 0.0f;
 		resetAltitudeControl(1.0f);
 		fcStatusData.altitudeHoldState = ALT_HOLD_STATE_IDLE;
-	} else if (fcStatusData.isFlying && fminf(fcStatusData.throttleControlPercent, fcStatusData.throttlePercent) < (fcStatusData.liftOffThrottlePercent * 0.25f)) {
+	} else if (fcStatusData.isFlying && fminf(fcStatusData.throttleControlPercent, fcStatusData.throttlePercent) < (fcStatusData.liftOffThrottlePercent * 0.3f)) {
 		if (altMgrLowThDtAccumulation >= ALT_MGR_THROTTLE_THRESHOLD_PERIOD) {
 			fcStatusData.isFlying = 0;
 		} else {
@@ -153,7 +166,7 @@ void handleThrottleChange(float dt) {
 __ATTR_ITCM_TEXT
 void updateAltitudeHomeReference() {
 	fcStatusData.altitudeRef = positionCordinateData.zPosition;
-	fcStatusData.altitudeSLHome = fcStatusData.altitudeRef;
+	fcStatusData.altitudeHome = fcStatusData.altitudeRef;
 }
 
 __ATTR_ITCM_TEXT
@@ -199,38 +212,41 @@ void updateHoverThrottleEstimate(float dt) {
 
 __ATTR_ITCM_TEXT
 void calculateTiltCompThrottle(float dt) {
-	float target = 0.0f;
-	/* 1. Attitude -> lift scaling: fraction of thrust still pointing up */
-	float pitchRad = convertDegToRadF(sensorAttitudeData.pitch);
-	float rollRad = convertDegToRadF(sensorAttitudeData.roll);
-	float liftComponent = cosApproxF(pitchRad) * cosApproxF(rollRad);
-	/* 2. Physical boundaries in cosine space */
-	float deadbandComponent = cosApproxF(convertDegToRadF(ALT_MGR_TILT_COMP_MIN_ANGLE));
-	float maxAngleComponent = cosApproxF(convertDegToRadF(ALT_MGR_TILT_COMP_MAX_ANGLE));
-	/* 3. Past the deadband -> compute the extra throttle the tilt costs.
-	 *    (1/lift - 1) is a DELTA on top of the existing hover throttle,
-	 *    which is why the -1 is correct: the base is already applied. */
-	if (liftComponent < deadbandComponent) {
-		float clampedLift = fmaxf(liftComponent, maxAngleComponent);
-		float tiltCompFactor = (1.0f / clampedLift) - 1.0f;
-		/* GAIN must be 1.0 for full compensation. Anything below 1.0 is
-		 * deliberate under-compensation and will read as steady-state sag. */
-		target = fcStatusData.hoverThrottle * tiltCompFactor * ALT_MGR_TILT_COMP_GAIN;
+	if (altMgrTiltCompGain > 0) {
+		float target = 0.0f;
+		/* 1. Attitude -> lift scaling: fraction of thrust still pointing up */
+		float pitchRad = convertDegToRadF(sensorAttitudeData.pitch);
+		float rollRad = convertDegToRadF(sensorAttitudeData.roll);
+		float liftComponent = cosApproxF(pitchRad) * cosApproxF(rollRad);
+		/* 2. Physical boundaries in cosine space */
+		float deadbandComponent = cosApproxF(convertDegToRadF(ALT_MGR_TILT_COMP_MIN_ANGLE));
+		float maxAngleComponent = cosApproxF(convertDegToRadF(ALT_MGR_TILT_COMP_MAX_ANGLE));
+		/* 3. Past the deadband -> compute the extra throttle the tilt costs.
+		 *    (1/lift - 1) is a DELTA on top of the existing hover throttle,
+		 *    which is why the -1 is correct: the base is already applied. */
+		if (liftComponent < deadbandComponent) {
+			float clampedLift = fmaxf(liftComponent, maxAngleComponent);
+			float tiltCompFactor = (1.0f / clampedLift) - 1.0f;
+			/* GAIN must be 1.0 for full compensation. Anything below 1.0 is
+			 * deliberate under-compensation and will read as steady-state sag. */
+			target = fcStatusData.hoverThrottle * tiltCompFactor * altMgrTiltCompGain;
+		}
+		target = constrainToRangeF(target, 0.0f, ALT_MGR_TILT_COMP_MAX_LIMIT);
+		/* 4. Single-pole asymmetric filter. One state, one direction, so the
+		 *    rise/fade split is meaningful. Faster in than out: compensate tilt
+		 *    promptly, relax gently. TAU values are now honest - no cascade
+		 *    de-rating needed, so if you carried the "reduce by 30-40%" note,
+		 *    undo it and set TAU to the real transient window you want. */
+		float activeTau = (target >= altMgrCurrentTiltCompThDelta) ? ALT_MGR_TILT_COMP_TAU_RISE : altMgrTiltCompFadeTau;
+		float alpha = dt / (activeTau + dt);
+		altMgrCurrentTiltCompThDelta += alpha * (target - altMgrCurrentTiltCompThDelta);
+
+		altMgrCurrentTiltCompThDelta = constrainToRangeF(altMgrCurrentTiltCompThDelta, 0.0f, ALT_MGR_TILT_COMP_MAX_LIMIT);
+		/* 5. Into the mixer */
+		controlData.tiltCompThDelta = altMgrCurrentTiltCompThDelta;
+	} else {
+		controlData.tiltCompThDelta = 0;
 	}
-	target = constrainToRangeF(target, 0.0f, ALT_MGR_TILT_COMP_MAX_LIMIT);
-	/* 4. Single-pole asymmetric filter. One state, one direction, so the
-	 *    rise/fade split is meaningful. Faster in than out: compensate tilt
-	 *    promptly, relax gently. TAU values are now honest - no cascade
-	 *    de-rating needed, so if you carried the "reduce by 30-40%" note,
-	 *    undo it and set TAU to the real transient window you want. */
-	float activeTau = (target >= altMgrCurrentTiltCompThDelta) ? ALT_MGR_TILT_COMP_TAU_RISE : ALT_MGR_TILT_COMP_TAU_FADE;
-	float alpha = dt / (activeTau + dt);
-	altMgrCurrentTiltCompThDelta += alpha * (target - altMgrCurrentTiltCompThDelta);
-
-	altMgrCurrentTiltCompThDelta = constrainToRangeF(altMgrCurrentTiltCompThDelta, 0.0f, ALT_MGR_TILT_COMP_MAX_LIMIT);
-
-	/* 5. Into the mixer */
-	controlData.tiltCompThDelta = altMgrCurrentTiltCompThDelta;
 }
 
 __ATTR_ITCM_TEXT
@@ -294,21 +310,45 @@ __ATTR_ITCM_TEXT
 void updateAltCommand() {
 	if (fcStatusData.isLandingModeActive) {
 		wasTakeOffModeActive = 0;
-		if (!wasLandingModeActive && fcStatusData.isFlying) {
-			wasLandingModeActive = 1;
-			abortAltCommand();
-			startAltCommand(positionCordinateData.zPosition, fcStatusData.altitudeSLHome - 3.0f, ALT_COMMAND_TYPE_LANDING);
+		wasAltChangeModeActive = 0;
+		if (!wasLandingModeActive) {
+			if (fcStatusData.isFlying) {
+				wasLandingModeActive = 1;
+				abortAltCommand();
+				startAltCommand(positionCordinateData.zPosition, fcStatusData.altitudeHome - ALT_MGR_LANDING_DELTA, ALT_COMMAND_TYPE_LANDING);
+			} else {
+				skipAltCommand();
+			}
 		}
 	} else if (fcStatusData.isTakeOffModeActive) {
 		wasLandingModeActive = 0;
-		if (!wasTakeOffModeActive && !fcStatusData.isFlying) {
-			wasTakeOffModeActive = 1;
-			abortAltCommand();
-			startAltCommand(positionCordinateData.zPosition, positionCordinateData.zPosition + altMgrTakeOffCommandAlt, ALT_COMMAND_TYPE_TAKEOFF);
+		wasAltChangeModeActive = 0;
+		if (!wasTakeOffModeActive) {
+			if (!fcStatusData.isFlying) {
+				wasTakeOffModeActive = 1;
+				abortAltCommand();
+				updatePositionReference();
+				startAltCommand(positionCordinateData.zPosition, positionCordinateData.zPosition + altMgrTakeOffCommandAlt, ALT_COMMAND_TYPE_TAKEOFF);
+			} else {
+				skipAltCommand();
+			}
+		}
+	} else if (fcStatusData.isAltChangeModeActive) {
+		wasLandingModeActive = 0;
+		wasTakeOffModeActive = 0;
+		if (!wasAltChangeModeActive) {
+			if (fcStatusData.isFlying) {
+				wasAltChangeModeActive = 1;
+				abortAltCommand();
+				startAltCommand(positionCordinateData.zPosition, fcStatusData.altitudeHome + getTargetAltForAltChangeCommand(), ALT_COMMAND_TYPE_NORMAL);
+			} else {
+				skipAltCommand();
+			}
 		}
 	} else {
 		wasLandingModeActive = 0;
 		wasTakeOffModeActive = 0;
+		wasAltChangeModeActive = 0;
 		abortAltCommand();
 	}
 }
@@ -319,6 +359,18 @@ void manageAltitude(float dt) {
 	updateHoverThrottleEstimate(dt);
 
 	if (!rcData.throttleCentered || isAltCommandThrottleUpdateRequired()) {
+
+		//Reset automatic operations if stick is touched
+		if (!rcData.throttleCentered) {
+			fcStatusData.isTakeOffModeActive = 0;
+			fcStatusData.isLandingModeActive = 0;
+			fcStatusData.isAltChangeModeActive = 0;
+			resetAltCommandStates();
+			if (isMissionModeActive()) {
+				skipAltCommand();
+			}
+		}
+
 		fcStatusData.currentThrottle = altMgrThrottleControlLPF.output;
 		altMgrPreviousThrottle = fcStatusData.currentThrottle;
 
@@ -361,6 +413,7 @@ void manageAltitude(float dt) {
 		altMgrVelDtAccumulation = 0;
 		altMgrAltDtAccumulation = 0;
 	}
+
 	// High-rate mixer equation now perfectly protected against stale values
 	controlData.throttleControlBase = fcStatusData.currentThrottle + controlData.altitudeControl;
 	controlData.throttleControl = controlData.throttleControlBase + controlData.altitudeDOBControl + controlData.tiltCompThDelta;
@@ -376,7 +429,7 @@ void manageAltitudeTask(void) {
 	float dt = getDeltaTime(ALT_MANAGER_TIMER_CHANNEL);
 	dt = constrainToRangeF(dt, ALTITUDE_MANAGEMENT_TASK_PERIOD * 0.001f, ALTITUDE_MANAGEMENT_TASK_PERIOD * 4.0f);
 	sensorAltitudeData.altProcessDt = dt;
-	if (fcStatusData.hasCrashed) {
+	if (fcStatusData.isConfigMode || fcStatusData.hasCrashed) {
 		resetAltitudeManager();
 	} else if (fcStatusData.canFly) {
 		manageAltitude(dt);
@@ -389,13 +442,11 @@ void manageAltitudeTask(void) {
 
 __ATTR_ITCM_TEXT
 void doAltitudeManagement(void) {
-	if (fcStatusData.isConfigMode) {
-		return;
-	}
-	if (fcStatusData.hasCrashed) {
+	if (fcStatusData.isConfigMode || fcStatusData.hasCrashed) {
 		resetAltitudeManager();
 		return;
 	}
+
 	if (fcStatusData.canStabilize) {
 		altMgrWasInStabMode = 1;
 	} else if (altMgrWasInStabMode && fcStatusData.isStabilized) {
@@ -428,15 +479,13 @@ void doAltitudeManagement(void) {
 		if (fcStatusData.isTerrainSensorExist == 1) {
 			if (dataAvailableMask & SENSOR_DATA_LIDAR) {
 				updateTerrainAltDataReliability(altMgrTerrainAltUpdateDt);
-				if (fcStatusData.isTerrainAltDataReliable && fcStatusData.isTerrainAltModeActive) {
+				if (fcStatusData.isTerrainAltDataReliable && fcStatusData.isTerrainAltModeActive && sensorAltitudeData.altitudeTerrainDataValid) {
 					updateZPositionTerrain(sensorAltitudeData.altitudeTerrainZOffset, sensorAltitudeData.altitudeTerrain, sensorAltitudeData.altitudeTerrainQual, POSITION_TERRAIN_ALT_DIST_MIN, POSITION_TERRAIN_ALT_DIST_MAX, altMgrTerrainAltUpdateDt);
 				}
 				altMgrTerrainAltUpdateDt = 0.0f;
 			}
 		}
-
 	}
-
 }
 
 void resetAltMgrStates() {
@@ -475,6 +524,7 @@ void resetAltMgrStates() {
 
 	wasLandingModeActive = 0;
 	wasTakeOffModeActive = 0;
+	wasAltChangeModeActive = 0;
 
 	resetAltCommandStates();
 }

@@ -10,17 +10,17 @@ struct _FC_STATUS_DATA {
 	//FC Statues
 	uint8_t hasInitialized, isTxOn, isRCHealthy, canStart, canArm, canFly, hasCrashed, canStabilize, isStabilized, isFlying, isNavDataReliable, isTerrainAltDataReliable;
 	//FC Modes
-	uint8_t isNavModeActive, isNavRTHModeActive, isNavCruiseModeActive ,isFailSafeModeActive, isNavMissionModeActive, isTerrainAltModeActive;
+	uint8_t isNavModeActive, isRTHModeActive, isCruiseModeActive ,isFailSafeModeActive, isMissionModeActive, isTerrainAltModeActive,isHeadlessModeActive;
 	//Flag to state if landing landing or Take Off mode is active
-	uint8_t isTakeOffModeActive,isLandingModeActive,hasTouchedDown;
+	uint8_t isTakeOffModeActive,isLandingModeActive,isAltChangeModeActive,isHeadingChangeModeActive,isPoIModeActive ;
 
 	//Flight debug status enabled
 	uint8_t isDebugEnabled;
 	uint8_t isTelemetryEnabled;
 	//The position references
 	double positionXRef, positionYRef;
-	//The mission position references
-	double positionXRefMission, positionYRefMission,positionVelMission;
+	//The mission position and heading references
+	double positionXRefMission, positionYRefMission,positionVelMission,headingRefMission;
 	//The home position
 	double positionLatHome, positionLongHome;
 	float positionXHome, positionYHome;
@@ -30,12 +30,11 @@ struct _FC_STATUS_DATA {
 	uint8_t postionHoldState;
 	uint8_t altitudeHoldState;
 
-
-	uint8_t isNavMissionComplete;
+	uint8_t isMissionComplete,isMissionCompleteLatch;
 
 	//Flight reference values
 	float headingRef, headingHomeRef, headingDelta;
-	float altitudeSLHome;
+	float altitudeHome;
 	float altitudeRef;
 
 	//Throttle reference values
