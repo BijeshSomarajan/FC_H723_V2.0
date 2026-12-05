@@ -73,7 +73,7 @@ void updateGNSSDataReliability(float dt) {
 
 __ATTR_ITCM_TEXT
 uint8_t isNavModeActive() {
-	return (fcStatusData.isNavModeActive || fcStatusData.isCruiseModeActive) && isPositionHomeSet();
+	return  (fcStatusData.isNavModeActive || fcStatusData.isCruiseModeActive) && isPositionHomeSet();
 }
 
 __ATTR_ITCM_TEXT
@@ -107,8 +107,8 @@ uint8_t isNavDataReliable() {
 }
 
 __ATTR_ITCM_TEXT
-uint8_t isPOIModeActive() {
-	return isNavModeActive() && fcStatusData.isPoIModeActive && !isRTHModeActive() && !isMissionModeActive() && !isCruiseModeActive();
+uint8_t isOrbitModeActive() {
+	return isNavModeActive() && isNavDataReliable() && fcStatusData.isOrbitModeActive && !isRTHModeActive() && !isMissionModeActive() && !isCruiseModeActive();
 }
 
 __ATTR_ITCM_TEXT

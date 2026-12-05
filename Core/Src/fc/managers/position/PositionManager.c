@@ -18,13 +18,14 @@
 #include "../../timers/DeltaTimer.h"
 #include "../../timers/Scheduler.h"
 #include "../../util/MathUtil.h"
+#include "../attitude/helpers/HeadingCommandHelper.h"
 #include "../mission/MissionManager.h"
 #include "estimator/PositionEstimator.h"
 #include "estimator/PositionEstimatorHelper.h"
 #include "estimator/VenturiBiasEstimator.h"
+#include "helpers/OrbitRCHelper.h"
 #include "helpers/PositionManagerHelper.h"
 #include "helpers/PositionManagerHomeAquisitionHelper.h"
-#include "helpers/POIHelper.h"
 
 LOWPASSFILTER positionMgrAccXLPF, positionMgrAccYLPF, positionMgrAccZLPF;
 LOWPASSFILTER positionMgrVelXLPF, positionMgrVelYLPF, positionMgrVelZLPF;
@@ -46,6 +47,11 @@ float positionMgrSettleStableTime = 0.0f;
 uint8_t positionMgrWasMissionOrRTHActive = 0;
 
 float positionMgrBrakeVx, positionMgrBrakeVy, positionMgrBrakeAccFFx, positionMgrBrakeAccFFy;
+/* Brake entry (release from a fast move): deceleration currently applied along the direction of travel, time spent, active flag */
+float positionMgrBrakeEntryAccel = 0.0f, positionMgrBrakeEntryTime = 0.0f;
+/* Firmest entry deceleration: the default, replaced at init by the calibration value */
+float positionMgrBrakeEntryDecel = POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL;
+uint8_t positionMgrBrakeEntryActive = 0;
 void managePositionTask(void);
 
 float positionCruiseSpeed = POSITION_MGR_CRUISE_SPEED_MIN;
@@ -85,8 +91,16 @@ uint8_t initPositionManager(void) {
 		positionMgrBrakeDecel = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_DECEL_ADDR));
 		positionMgrBrakeDecel = constrainToRangeF(positionMgrBrakeDecel, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MIN, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX);
 
+		/* Entry deceleration (fast release). An unset (zero) value keeps the default, anything else is limited to its own range */
+		float entryDecel = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_ENTRY_DECEL_ADDR));
+		if (entryDecel > 0.0f) {
+			positionMgrBrakeEntryDecel = constrainToRangeF(entryDecel, POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MIN, POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MAX);
+		}
+
 		positionCruiseSpeed = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_CRUISE_SPEED_ADDR));
 		positionCruiseSpeed = constrainToRangeF(positionCruiseSpeed, POSITION_MGR_CRUISE_SPEED_MIN, POSITION_MGR_CRUISE_SPEED_MAX);
+
+		logPrintf("[Position Manager] BrakeDecel:%.2f,BrakeEntryDecel:%.2f,CruiseSpeed:%.2f\n",positionMgrBrakeDecel,positionMgrBrakeEntryDecel,positionCruiseSpeed);
 
 	} else {
 		logString("[Position Manager] EKF Init > Failed\n");
@@ -157,8 +171,48 @@ void setPositionAccelFeedforward(float axEarth, float ayEarth) {
 	positionMgrBrakeAccFFy = ayEarth;
 }
 
+/** Starts the brake entry when the release speed is above ENTRY_MIN_SPEED. Called when braking begins. */
+__ATTR_ITCM_TEXT
+static void startBrakeEntry(void) {
+	float speed = fastSqrtf(positionMgrBrakeVx * positionMgrBrakeVx + positionMgrBrakeVy * positionMgrBrakeVy);
+	positionMgrBrakeEntryAccel = 0.0f;
+	positionMgrBrakeEntryTime = 0.0f;
+	positionMgrBrakeEntryActive = (speed > POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MIN_SPEED + 0.001f);
+}
+
+/** One step of the brake entry. Returns 1 while it is running (the caller then skips the normal ramp). */
+__ATTR_ITCM_TEXT
+static uint8_t doBrakeEntry(float dt) {
+	float speed = fastSqrtf(positionMgrBrakeVx * positionMgrBrakeVx + positionMgrBrakeVy * positionMgrBrakeVy);
+	positionMgrBrakeEntryTime += dt;
+
+	if (speed <= POSITION_MGR_POS_HOLD_BRAKE_ENTRY_END_SPEED || positionMgrBrakeEntryTime >= POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MAX_TIME) {
+		positionMgrBrakeEntryActive = 0;    // the target is already about zero, the normal end of braking follows (low ground speed or its timeout)
+		positionMgrBrakeVx = 0.0f;
+		positionMgrBrakeVy = 0.0f;
+		return 0;
+	}
+	/* Deceleration wanted: the firmest allowed while fast, then proportional to the speed, so it fades out by itself. It builds up at ENTRY_JERK */
+	float wanted = fminf(positionMgrBrakeEntryDecel, speed / POSITION_MGR_POS_HOLD_BRAKE_ENTRY_TAU);
+	float maxChange = POSITION_MGR_POS_HOLD_BRAKE_ENTRY_JERK * dt;
+	positionMgrBrakeEntryAccel += constrainToRangeF(wanted - positionMgrBrakeEntryAccel, -maxChange, maxChange);
+
+	float ux = positionMgrBrakeVx / speed;      // direction of travel
+	float uy = positionMgrBrakeVy / speed;
+	float newSpeed = fmaxf(speed - positionMgrBrakeEntryAccel * dt, 0.0f);
+	positionMgrBrakeVx = ux * newSpeed;
+	positionMgrBrakeVy = uy * newSpeed;
+	positionMgrBrakeAccFFx = -ux * positionMgrBrakeEntryAccel;
+	positionMgrBrakeAccFFy = -uy * positionMgrBrakeEntryAccel;
+	setExpectedPositionVelocity(dt, positionMgrBrakeVx, positionMgrBrakeVy);   // limited by the position PID limit, raise that limit if releases above it should start smoothly
+	return 1;
+}
+
 __ATTR_ITCM_TEXT
 void doBraking(float dt) {
+	if (positionMgrBrakeEntryActive && doBrakeEntry(dt)) {
+		return;     // fast release: eased deceleration, the braking timeout does not run yet
+	}
 	positionMgrPosHoldElapseDtSum += dt;
 	float step = positionMgrBrakeDecel * dt; /* new define, 1.0f */
 	positionMgrBrakeVx -= constrainToRangeF(positionMgrBrakeVx, -step, step);
@@ -242,11 +296,38 @@ void updatePositionReferenceWithLead(float vx, float vy, float leadTimeS) {
 	}
 }
 
+/** A pilot stick touch aborts a running Orbit or mission. RTH is not aborted: it pauses and resumes as before.
+ *  The mission mode is switched off, so the mission restarts only when the app starts it again. A heading adjustment in
+ *  progress is cancelled and the heading the nose has now is kept. Returns 1 if something was aborted. */
+__ATTR_ITCM_TEXT
+static uint8_t abortOrbitAndMission(void) {
+	uint8_t aborted = 0;
+	if (fcStatusData.isOrbitModeActive) {
+		cancelOrbitRC();                    // clears the request, cancels the orbit and keeps the heading
+		aborted = 1;
+	}
+	if (isMissionModeActive() && !isRTHModeActive()) {
+		abortMission();                     // mission flag, states, Orbit operation, heading command and the complete latch
+		aborted = 1;
+	}
+	if (aborted) {
+		if (fcStatusData.isHeadingChangeModeActive) {
+			cancelHeadingCommand();
+		}
+		fcStatusData.headingRef = sensorAttitudeData.heading;   // keep the heading the nose has now, not the slewed reference
+		fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;    // controlled stop: brake, settle and lock here
+	}
+	return aborted;
+}
+
 __ATTR_ITCM_TEXT
 void updatePositionCordinateCommand(float dt) {
 
+	if (!rcData.pitchCentered || !rcData.rollCentered || !rcData.yawCentered) {
+		abortOrbitAndMission();
+	}
+
 	if (!rcData.pitchCentered || !rcData.rollCentered) {
-		resetPOIStates();                   // a stick touch cancels POI: controlled stop, latched off until the switch is cycled
 		if (isCruiseModeActive()) {
 			manageCruiseCommand(dt);
 		} else {
@@ -259,12 +340,13 @@ void updatePositionCordinateCommand(float dt) {
 	}
 
 	if (!isRTHModeActive() && !isMissionModeActive()) {
-		if (positionMgrWasMissionOrRTHActive && !fcStatusData.isMissionComplete) {
-			updatePositionReference();
-		}
-		positionMgrWasMissionOrRTHActive = 0;
-		if (!isPOIModeActive()) {
-			resetMissionStates(1);
+		if (positionMgrWasMissionOrRTHActive) {
+			// Falling edge of RTH / mission, handled once. A completed mission has already set the reference to its final waypoint.
+			if (!fcStatusData.isMissionComplete) {
+				updatePositionReference();
+			}
+			resetMissionStates(1);          // clears RTH flags and mission state so RTH can start again. It also cancels the heading command and an Orbit operation, so never per tick
+			positionMgrWasMissionOrRTHActive = 0;
 		}
 	} else {
 		positionMgrWasMissionOrRTHActive = 1;
@@ -273,18 +355,25 @@ void updatePositionCordinateCommand(float dt) {
 		}
 	}
 
-	if (!isPOIModeActive()) {
-		resetPOIStates();                   // edge-acting: stops a running POI, then re-arms (switch low) or latches off (switch high)
-	}
+	updateOrbitRC(dt);                      // radio press detection (starts an orbit when LOCKED) and dropping a request that RTH, a mission or lost navigation took over
 
-	if (isNavModeActive() || isRTHModeActive() || isMissionModeActive() || isPOIModeActive()) {
+	if (isNavModeActive() || isRTHModeActive() || isMissionModeActive()) {
 		switch (fcStatusData.postionHoldState) {
 		case POS_HOLD_STATE_IDLE:
-			resetPositionCommands();
+			if (isCruiseModeActive()) {
+				// Released from cruise: keep the running velocity controller. Its integrator carries the tilt that holds the speed, so the tilt does not snap to zero at release
+				positionCommandData.targetXVel = 0.0f;
+				positionCommandData.targetYVel = 0.0f;
+				fcStatusData.isMissionComplete = 0;
+				positionMgrPosHoldElapseDtSum = 0.0f;
+			} else {
+				resetPositionCommands();
+			}
 			resetBrakingStates();
 			positionMgrSettleStableTime = 0.0f;
 			positionMgrBrakeVx = positionCordinateData.xVelocity;
 			positionMgrBrakeVy = positionCordinateData.yVelocity;
+			startBrakeEntry();
 			fcStatusData.postionHoldState = POS_HOLD_STATE_BRAKING;
 			break;
 		case POS_HOLD_STATE_BRAKING:
@@ -320,9 +409,12 @@ void updatePositionCordinateCommand(float dt) {
 			resetBrakingStates();
 			if ((isRTHModeActive() || isMissionModeActive()) && !fcStatusData.isMissionComplete) {
 				handleMission(dt);
-			} else if (isPOIModeActive()) {
-				handlePOI(dt);
+			} else if (isOrbitModeActive()) {
+				handleOrbitRC(dt);
 			} else {
+				if (!fcStatusData.isFlying) {
+					updatePositionReference();      // on the ground: follow the aircraft, so the hold starts from where it lifts off
+				}
 				controlPositionCordinatesWithGains(dt, fcStatusData.positionXRef, fcStatusData.positionYRef, 1.0f);
 			}
 			break;
@@ -334,6 +426,7 @@ void updatePositionCordinateCommand(float dt) {
 		fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 		resetPositionCommands();
 		resetMissionStates(1);
+		cancelOrbitRC();
 	}
 }
 
@@ -465,7 +558,7 @@ void resetPositionManager(uint8_t hard) {
 	fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 
 	resetMissionStates(1);
-	resetPOIStates();
+	cancelOrbitRC();
 
 	fcStatusData.isFailSafeModeActive = 0;
 

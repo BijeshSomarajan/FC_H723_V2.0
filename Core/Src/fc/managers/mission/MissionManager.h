@@ -28,6 +28,7 @@ void handleMission(float dt);
 void resetMissionStates(uint8_t abort);
 void resetRTHStates();
 void missionPositionRelock(void);
+void abortMission(void) ;
 
 extern MissionData *currentMissionData;
 extern MissionWPData *currentMissionWPData;

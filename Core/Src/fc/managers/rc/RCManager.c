@@ -110,6 +110,11 @@ int16_t applyStickDeadBand(int16_t rcChannelValue) {
 	return rcChannelValue;
 }
 
+/** Returns 1 if the stick delta is within the given center dead band. */
+uint8_t isStickCentered(uint8_t channelIndex, int16_t deadband) {
+	return applyDeadBandInt16(0, rcData.RC_DELTA_DATA[channelIndex], deadband) == 0;
+}
+
 /** Loads stick deltas (value minus calibrated mid) and raw aux channels. */
 void loadRCStickDelta() {
 	// Sticks with deadbands
@@ -117,13 +122,22 @@ void loadRCStickDelta() {
 	rcData.RC_DELTA_DATA[RC_PITCH_CHANNEL_INDEX] = applyStickDeadBand(getRCValue(RC_PITCH_CHANNEL_INDEX) - rcData.RC_MID_DATA[RC_PITCH_CHANNEL_INDEX]);
 	rcData.RC_DELTA_DATA[RC_ROLL_CHANNEL_INDEX] = applyStickDeadBand(getRCValue(RC_ROLL_CHANNEL_INDEX) - rcData.RC_MID_DATA[RC_ROLL_CHANNEL_INDEX]);
 	rcData.RC_DELTA_DATA[RC_YAW_CHANNEL_INDEX] = applyStickDeadBand(getRCValue(RC_YAW_CHANNEL_INDEX) - rcData.RC_MID_DATA[RC_YAW_CHANNEL_INDEX]);
-	// Aux channels
+	// Aux Channels
 	rcData.RC_DELTA_DATA[RC_NAV_CHANNEL_INDEX] = getRCValue(RC_NAV_CHANNEL_INDEX);
 	rcData.RC_DELTA_DATA[RC_RTH_CHANNEL_INDEX] = getRCValue(RC_RTH_CHANNEL_INDEX);
 	rcData.RC_DELTA_DATA[RC_START_CHANNEL_INDEX] = getRCValue(RC_START_CHANNEL_INDEX);
 	rcData.RC_DELTA_DATA[RC_ALT_MODE_CHANNEL_INDEX] = getRCValue(RC_ALT_MODE_CHANNEL_INDEX);
 	rcData.RC_DELTA_DATA[RC_TOFF_AND_LAND_CHANNEL_INDEX] = getRCValue(RC_TOFF_AND_LAND_CHANNEL_INDEX);
-	rcData.RC_DELTA_DATA[RC_POI_CHANNEL_INDEX] = getRCValue(RC_POI_CHANNEL_INDEX);
+	//Trim Channels
+	rcData.RC_DELTA_DATA[RC_ORBIT_RADIUS_CHANNEL_INDEX] = getRCValue(RC_ORBIT_RADIUS_CHANNEL_INDEX);
+	rcData.RC_DELTA_DATA[RC_ORBIT_DIRECTION_CHANNEL_INDEX] = getRCValue(RC_ORBIT_DIRECTION_CHANNEL_INDEX);
+
+	//Only deflections captured.
+	if (applyDeadBandInt16(RC_CHANNEL_MID_VALUE, getRCValue(RC_ORBIT_FACE_CHANNEL_INDEX), 100) != RC_CHANNEL_MID_VALUE) {
+		rcData.RC_DELTA_DATA[RC_ORBIT_FACE_CHANNEL_INDEX] = getRCValue(RC_ORBIT_FACE_CHANNEL_INDEX);
+	} else if (rcData.RC_DELTA_DATA[RC_ORBIT_FACE_CHANNEL_INDEX] == 0) {
+		rcData.RC_DELTA_DATA[RC_ORBIT_FACE_CHANNEL_INDEX] = RC_CHANNEL_MID_VALUE;
+	}
 }
 
 /** Applies the RC stick effectiveness (gains). */
@@ -134,10 +148,7 @@ void applyRCStickEffectiveness() {
 	rcData.RC_EFFECTIVE_DATA[RC_YAW_CHANNEL_INDEX] = rcData.RC_DELTA_DATA[RC_YAW_CHANNEL_INDEX] * rcStickYawGain;
 }
 
-/** Returns 1 if the stick delta is within the given center dead band. */
-static inline uint8_t isStickCentered(uint8_t channelIndex, int16_t deadband) {
-	return applyDeadBandInt16(0, rcData.RC_DELTA_DATA[channelIndex], deadband) == 0;
-}
+
 
 uint8_t checkThrottleCentered() {
 	return isStickCentered(RC_TH_CHANNEL_INDEX, THROTTLE_CENTER_DEADBAND);
@@ -186,11 +197,6 @@ uint8_t checkNavRTHModeActivation() {
 /** Checks if the RTH mode is active. */
 uint8_t checkTOffLandingActivation() {
 	return (rcData.RC_DELTA_DATA[RC_TOFF_AND_LAND_CHANNEL_INDEX] > TOFF_LANDING_MODE_ACT_TSH);
-}
-
-/** Checks if the POI mode is active. */
-uint8_t checkPOIActivation() {
-	return (rcData.RC_DELTA_DATA[RC_POI_CHANNEL_INDEX] > POI_MODE_ACT_TSH);
 }
 
 /** Checks if the model can be started. */
@@ -256,7 +262,6 @@ void processRCData(float dt) {
 	fcStatusData.isCruiseModeActive = checkNavCruiseModeActivation();
 	fcStatusData.isHeadlessModeActive = checkHeadlessModeActivation();
 	fcStatusData.isTerrainAltModeActive = checkTerrainAltModeActivation();
-	fcStatusData.isPoIModeActive = checkPOIActivation();
 
 	updateTakeOffLandingModes(dt);
 }
@@ -330,7 +335,7 @@ void resetRCManager() {
 	rcData.RC_DELTA_DATA[RC_NAV_CHANNEL_INDEX] = 0;
 	rcData.RC_DELTA_DATA[RC_TOFF_AND_LAND_CHANNEL_INDEX] = 0;
 	rcData.RC_DELTA_DATA[RC_ALT_MODE_CHANNEL_INDEX] = 0;
-	rcData.RC_DELTA_DATA[RC_POI_CHANNEL_INDEX] = 0;
+	rcData.RC_DELTA_DATA[RC_ORBIT_RADIUS_CHANNEL_INDEX] = 0;
 }
 
 /* ------------------------------------------------------------------------ */

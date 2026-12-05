@@ -9,13 +9,19 @@
 static float headingCommandTarget = 0.0f;
 static float headingCommandTimer = 0.0f;
 static float headingCommandTimeout = 0.0f;
+static float headingCommandRate = HEADING_COMMAND_ROTATION_RATE;   // deg/s of the command in progress
 
-void setAbsoluteHeadingCommand(float headingDegree) {
+void setAbsoluteHeadingCommandWithRate(float headingDegree, float rateDegPerSec) {
+	headingCommandRate = fminf(fmaxf(rateDegPerSec, HEADING_COMMAND_ROTATION_RATE_MIN), HEADING_COMMAND_ROTATION_RATE_MAX);
 	headingCommandTarget = wrap360(headingDegree);
 	headingCommandTimer = 0.0f;
 	// Allow twice the ideal turn time, so the guard scales with the size of the turn
-	headingCommandTimeout = 2.0f * fabsf(wrap180(headingCommandTarget - fcStatusData.headingRef)) / HEADING_COMMAND_ROTATION_RATE + HEADING_COMMAND_TIMEOUT_MARGIN;
+	headingCommandTimeout = 2.0f * fabsf(wrap180(headingCommandTarget - fcStatusData.headingRef)) / headingCommandRate + HEADING_COMMAND_TIMEOUT_MARGIN;
 	fcStatusData.isHeadingChangeModeActive = 1;
+}
+
+void setAbsoluteHeadingCommand(float headingDegree) {
+	setAbsoluteHeadingCommandWithRate(headingDegree, HEADING_COMMAND_ROTATION_RATE);
 }
 
 void setRelativeHeadingCommand(float deltaDeg) {
@@ -33,7 +39,7 @@ void handleHeadingCommand(float dt) {
 			fcStatusData.isHeadingChangeModeActive = 0;
 		} else {
 			float err = wrap180(headingCommandTarget - fcStatusData.headingRef);
-			float step = HEADING_COMMAND_ROTATION_RATE * dt;
+			float step = headingCommandRate * dt;
 			if (fabsf(err) <= step) {
 				fcStatusData.headingRef = headingCommandTarget;
 			} else {

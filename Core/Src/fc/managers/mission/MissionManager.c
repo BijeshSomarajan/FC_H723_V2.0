@@ -14,8 +14,9 @@
 #include "../attitude/helpers/HeadingCommandHelper.h"
 #include "../position/common/PositionCommon.h"
 #include "../position/helpers/PositionManagerHelper.h"
-#include "../position/helpers/POIHelper.h"
 #include "MissionNavigationHelper.h"
+#include "OrbitHelper.h"
+#include "OrbitMissionOpHelper.h"
 
 // ---------------------------------------------------------------------------
 // Mission trace: short, transition-only lines (never from per-cycle paths).
@@ -57,7 +58,26 @@ float missionVxCommand, missionVyCommand;
 uint8_t missionWasRTHModeActive = 0;
 uint8_t missionWasMissionModeActive = 0;
 float missionWaitCounter = 0;
+float missionOrbitTimer = 0;
+float missionOrbitTimeLimit = 0;
 float missionMaxAltClimb = 0;
+
+/* The Orbit helper has no timeouts: the mission owns the overall time limit of an Orbit operation.
+ * Limit = factor x (arc / expected orbit speed) + margin for the entry, the turns and the settle. */
+#define MISSION_ORBIT_TIME_FACTOR      2.0f
+#define MISSION_ORBIT_TIME_MARGIN_S    60.0f
+
+static float getOrbitOperationTimeLimit(float value, float wpSpeed) {
+	ORBIT_PARAMS p;
+	if (!decodeOrbitValue(value, &p)) {
+		return 0.0f;
+	}
+	float speed = (p.speed > 0.0f) ? p.speed : fabsf(wpSpeed);
+	speed = fminf(speed, fminf(fastSqrtf(ORBIT_LAT_ACC * p.radius), ORBIT_YAW_FRACTION * convertDegToRadF(HEADING_COMMAND_ROTATION_RATE) * p.radius));   // the orbit speed limits, as in the helper
+	speed = fmaxf(speed, 0.1f);
+	float arc = (float) p.iterations * 2.0f * (float) M_PI * p.radius;
+	return MISSION_ORBIT_TIME_FACTOR * arc / speed + MISSION_ORBIT_TIME_MARGIN_S;
+}
 
 __ATTR_ITCM_TEXT
 void startOperation(float dt) {
@@ -110,10 +130,10 @@ void startOperation(float dt) {
 		startRTHOpNavigation();
 		currentMissionOperationData->status = MISSION_STATUS_WIP;
 		break;
-	case MISSION_OPERATION_POI: {          // value packed: radius, revolutions, direction. Anchor = current waypoint
-		float radius, speed;
-		uint8_t iterations, ccw;
-		uint8_t ok = decodePOIValue(currentMissionOperationData->value, &radius, &iterations, &ccw, &speed) && startPOIOperation(currentMissionWPData->latitude, currentMissionWPData->longitude, radius, ccw, iterations, speed);
+	case MISSION_OPERATION_ORBIT: {         // value packed: radius, iterations, direction, speed, face. The circle goes through the current waypoint
+		uint8_t ok = startOrbitOperation(currentMissionOperationData->value, currentMissionWPData->latitude, currentMissionWPData->longitude, currentMissionWPData->velocity);
+		missionOrbitTimer = 0;
+		missionOrbitTimeLimit = getOrbitOperationTimeLimit(currentMissionOperationData->value, currentMissionWPData->velocity);
 		currentMissionOperationData->status = ok ? MISSION_STATUS_WIP : MISSION_STATUS_COMPLETE;   // rejected: skip
 		break;
 	}
@@ -163,8 +183,14 @@ uint8_t checkOperation(float dt) {
 	case MISSION_OPERATION_RTH:
 		complete = doRTHOpNavigation(dt);
 		break;
-	case MISSION_OPERATION_POI:
-		complete = isPOIOperationComplete(dt);
+	case MISSION_OPERATION_ORBIT:
+		missionOrbitTimer += dt;
+		complete = isOrbitOperationComplete(dt);
+		if (!complete && missionOrbitTimer > missionOrbitTimeLimit) {
+			cancelOrbitOperation();             // controlled stop where it is, the mission carries on
+			MISSION_TRACE("[MM] WP%u OP%u orbit timeout\n", MM_WP(), MM_OP());
+			complete = 1;
+		}
 		break;
 	default:
 		complete = 1;
@@ -263,7 +289,7 @@ void handleMission(float dt) {
 		}
 	} else if (currentMissionWPData->status == MISSION_STATUS_WIP_OP) {
 		// An operation that navigates (soft RTH) commands the position itself
-		uint8_t opNavigating = (currentMissionOperationData != NULL && currentMissionOperationData->status == MISSION_STATUS_WIP && (currentMissionOperationData->operation == MISSION_OPERATION_RTH || currentMissionOperationData->operation == MISSION_OPERATION_POI));
+		uint8_t opNavigating = (currentMissionOperationData != NULL && currentMissionOperationData->status == MISSION_STATUS_WIP && (currentMissionOperationData->operation == MISSION_OPERATION_RTH || currentMissionOperationData->operation == MISSION_OPERATION_ORBIT));
 		if (!opNavigating) {
 			if (fcStatusData.isFlying && fcStatusData.isPositionHomeSet) {
 				controlPositionCordinatesWithGains(dt, fcStatusData.positionXRefMission, fcStatusData.positionYRefMission, 1.0f);
@@ -404,10 +430,7 @@ void _missionCallBack(uint8_t action) {
 		}
 	} else if (action == MISSION_ACTION_ABORT) {
 		if (!isRTHModeActive() && fcStatusData.isMissionModeActive) { //Block reset while in RTH mode.
-			resetMissionStates(1);
-			fcStatusData.isMissionComplete = 0;
-			fcStatusData.isMissionCompleteLatch = 0;
-			fcStatusData.isMissionModeActive = 0;
+			abortMission();
 			updatePositionReferenceToPresent();
 			MISSION_TRACE("[MM] CMD abort ok\n");
 		} else {
@@ -481,11 +504,20 @@ void resetMissionStates(uint8_t abort) {
 	resetRTHStates();
 	resetWPStates();
 	cancelHeadingCommand();
-	cancelPOIOperation();
+	cancelOrbitOperation();
 	fcStatusData.positionVelMission = MISSION_MGR_SPEED_MIN;
 	missionVxCommand = 0;
 	missionVyCommand = 0;
 	fcStatusData.isMissionComplete = 0;
+}
+
+// Aborts a running mission (the app command and the pilot's stick touch). RTH is not a mission abort: callers check it first.
+// The complete latch is internal to the mission, so it is cleared here and nowhere else.
+void abortMission(void) {
+	fcStatusData.isMissionModeActive = 0;
+	resetMissionStates(1);                  // also cancels an Orbit operation and the heading command
+	fcStatusData.isMissionComplete = 0;
+	fcStatusData.isMissionCompleteLatch = 0;
 }
 
 __ATTR_ITCM_TEXT

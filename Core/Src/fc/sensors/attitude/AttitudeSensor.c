@@ -203,7 +203,7 @@ void updateMagSensorData(float dt) {
 	deviceMagApplyDataScaling();
 	deviceMagApplyOffsetCorrection();
 
-	if (fcStatusData.modelVersion == 1) {
+	if (fcStatusData.modelVersion == MODEL_VERSION_1) {
 		deviceMagApplyOrientationForImu(0);
 	} else {
 		deviceMagApplyOrientationForImu(180);

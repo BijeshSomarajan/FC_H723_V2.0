@@ -13,6 +13,7 @@
 #include "../../logger/Logger.h"
 #include "../../sensors/altitude/AltitudeSensor.h"
 #include "../../sensors/altitude/devices/AltitudeDevice.h"
+#include "../../sensors/altitude/devices/tfmini/TFMini.h"
 #include "../../sensors/attitude/AttitudeSensor.h"
 #include "../../sensors/battery/BatterySensor.h"
 #include "../../sensors/position/GNSS.h"
@@ -53,22 +54,12 @@ void debugGPS() {
 	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
 }
 
-uint8_t sendX = 0;
 void debugRC() {
-	DEBUG_DATA_BUFFER[0] = getRCValue(RC_START_CHANNEL_INDEX);
-	DEBUG_DATA_BUFFER[1] = rcData.RC_DELTA_DATA[RC_TH_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[2] = rcData.RC_DELTA_DATA[RC_YAW_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[3] = rcData.RC_DELTA_DATA[RC_PITCH_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[4] = rcData.RC_DELTA_DATA[RC_ROLL_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[5] = rcData.RC_DELTA_DATA[RC_NAV_CHANNEL_INDEX];
-	//DEBUG_DATA_BUFFER[6] = rcData.RC_DELTA_DATA[RC_VARIO_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[7] = fcStatusData.isLandingModeActive;
-	DEBUG_DATA_BUFFER[8] = fcStatusData.isTerrainAltModeActive;
-	DEBUG_DATA_BUFFER[9] = fcStatusData.isNavModeActive;
-	DEBUG_DATA_BUFFER[10] = fcStatusData.isRTHModeActive;
-	DEBUG_DATA_BUFFER[11] = fcStatusData.isFailSafeModeActive;
-	DEBUG_DATA_BUFFER[12] = fcStatusData.isRCHealthy;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 13, CMD_FC_DATA, 0);
+	DEBUG_DATA_BUFFER[0] = rcData.RC_DELTA_DATA[RC_ORBIT_DIRECTION_CHANNEL_INDEX];
+	DEBUG_DATA_BUFFER[1] = rcData.RC_DELTA_DATA[RC_ORBIT_RADIUS_CHANNEL_INDEX];
+	DEBUG_DATA_BUFFER[2] =  rcData.RC_DELTA_DATA[RC_ORBIT_FACE_CHANNEL_INDEX];
+	DEBUG_DATA_BUFFER[3] = fcStatusData.isOrbitModeActive;
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
 }
 
 void debugModel() {
@@ -169,7 +160,7 @@ extern TFMini tfMini;
 void debugAltGraph() {
 	DEBUG_DATA_BUFFER[0] = sensorAltitudeData.altitudeTerrainFiltered * 100;
 	DEBUG_DATA_BUFFER[1] = deviceAltitudeData.altitudeTerrainQlty * 100;
-	DEBUG_DATA_BUFFER[2] = tfMini.distance* 100;
+	DEBUG_DATA_BUFFER[2] = tfMini.distance * 100;
 	DEBUG_DATA_BUFFER[3] = tfMini.strength;
 	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
 }
@@ -227,13 +218,13 @@ void debugTask() {
 	(void) dt;
 	//nowMs += dt;
 	//debugBattery();
-	//debugRC();
+	debugRC();
 	//debugModel();
 	//debugIMU();
 	//debufFCStatus();
 	//debugALt();
 	//debugAltStr();
-	debugAltGraph();
+	//debugAltGraph();
 	//debugGnssData();
 	//debugIMUStr();
 	//debufFFT();

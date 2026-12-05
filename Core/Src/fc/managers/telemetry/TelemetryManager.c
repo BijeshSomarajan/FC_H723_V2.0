@@ -105,7 +105,7 @@ char tmOpTypeChar(uint8_t op) {
 	case MISSION_OPERATION_RTH:
 		opChar = 'Z';
 		break;
-	case MISSION_OPERATION_POI:
+	case MISSION_OPERATION_ORBIT:
 		opChar = 'P';
 		break;
 	case MISSION_OPERATION_CUSTOM:
@@ -265,7 +265,7 @@ void prepareFCStatus() {
 		fcStatusBuf[3] = 'L';
 	} else if (fcStatusData.isTakeOffModeActive && isAltCommandMode()) {
 		fcStatusBuf[3] = 'T';
-	} else if (isPOIModeActive()) {
+	} else if (isOrbitModeActive()) {
 		fcStatusBuf[3] = 'P';
 	} else {
 		fcStatusBuf[3] = 'F';
