@@ -54,7 +54,8 @@ uint8_t initPositionControl(float masterControlFrequency, float rateControlFrequ
 
 	posHoldVelFFGain = constrainToRangeF(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_VEL_FF_GAIN_ADDR), 0, 2.0f);
 	posHoldDobAccGain  = constrainToRangeF(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_DOB_ACC_GAIN_ADDR), 0, 2.0f);
-	logPrintf("[PositionControl]:PIDLimit:%f, RatePIDLimit:%f, DobAccGain:%f, VelFFGain:%f\n", posHoldPIDLimit, posHoldRatePIDLimit, posHoldDobAccGain, posHoldVelFFGain);
+
+	logPrintf("[PositionControl]:PIDLimit:%.3f, RatePIDLimit:%.3f, DobAccGain:%.3f, VelFFGain:%.3f\n", posHoldPIDLimit, posHoldRatePIDLimit, posHoldDobAccGain, posHoldVelFFGain);
 
 	return 1;
 }

@@ -50,7 +50,7 @@ uint8_t initConfigManager() {
 				fcStatusData.batteryNomVolt = get1KXScaledCalibrationValue(CALIB_PROP_BAT_NOM_VOLT_ADDR);
 				fcStatusData.batteryType = (uint8_t) getCalibrationValue(CALIB_PROP_BAT_TYPE_ADDR);
 
-				fcStatusData.modelVersion = (uint8_t) getCalibrationValue(CALIB_PROP_MODEL_VERSION_ADDR);
+				fcStatusData.modelVersion = CURRENT_MODEL_VERSION ; //Stopping the support for 1
 				sprintf(printBuf, "[Config Manager] : Mdl=%d, Bat Volt=%.2f, Bat Type=%d\n", fcStatusData.modelVersion, fcStatusData.batteryNomVolt, fcStatusData.batteryType);
 				logString(printBuf);
 			}

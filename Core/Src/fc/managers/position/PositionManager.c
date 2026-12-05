@@ -49,6 +49,8 @@ uint8_t positionMgrWasMissionOrRTHActive = 0;
 float positionMgrBrakeVx, positionMgrBrakeVy, positionMgrBrakeAccFFx, positionMgrBrakeAccFFy;
 /* Brake entry (release from a fast move): deceleration currently applied along the direction of travel, time spent, active flag */
 float positionMgrBrakeEntryAccel = 0.0f, positionMgrBrakeEntryTime = 0.0f;
+/* Firmest entry deceleration: the default, replaced at init by the calibration value */
+float positionMgrBrakeEntryDecel = POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL;
 uint8_t positionMgrBrakeEntryActive = 0;
 void managePositionTask(void);
 
@@ -89,8 +91,16 @@ uint8_t initPositionManager(void) {
 		positionMgrBrakeDecel = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_DECEL_ADDR));
 		positionMgrBrakeDecel = constrainToRangeF(positionMgrBrakeDecel, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MIN, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX);
 
+		/* Entry deceleration (fast release). An unset (zero) value keeps the default, anything else is limited to its own range */
+		float entryDecel = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_ENTRY_DECEL_ADDR));
+		if (entryDecel > 0.0f) {
+			positionMgrBrakeEntryDecel = constrainToRangeF(entryDecel, POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MIN, POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MAX);
+		}
+
 		positionCruiseSpeed = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_CRUISE_SPEED_ADDR));
 		positionCruiseSpeed = constrainToRangeF(positionCruiseSpeed, POSITION_MGR_CRUISE_SPEED_MIN, POSITION_MGR_CRUISE_SPEED_MAX);
+
+		logPrintf("[Position Manager] BrakeDecel:%.2f,BrakeEntryDecel:%.2f,CruiseSpeed:%.2f\n",positionMgrBrakeDecel,positionMgrBrakeEntryDecel,positionCruiseSpeed);
 
 	} else {
 		logString("[Position Manager] EKF Init > Failed\n");
@@ -161,43 +171,39 @@ void setPositionAccelFeedforward(float axEarth, float ayEarth) {
 	positionMgrBrakeAccFFy = ayEarth;
 }
 
-/** Starts the brake entry when the release speed is above BRAKE_MAX_VELOCITY. Called when braking begins. */
+/** Starts the brake entry when the release speed is above ENTRY_MIN_SPEED. Called when braking begins. */
 __ATTR_ITCM_TEXT
 static void startBrakeEntry(void) {
 	float speed = fastSqrtf(positionMgrBrakeVx * positionMgrBrakeVx + positionMgrBrakeVy * positionMgrBrakeVy);
 	positionMgrBrakeEntryAccel = 0.0f;
 	positionMgrBrakeEntryTime = 0.0f;
-	positionMgrBrakeEntryActive = (speed > POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY + 0.001f);
+	positionMgrBrakeEntryActive = (speed > POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MIN_SPEED + 0.001f);
 }
 
 /** One step of the brake entry. Returns 1 while it is running (the caller then skips the normal ramp). */
 __ATTR_ITCM_TEXT
 static uint8_t doBrakeEntry(float dt) {
 	float speed = fastSqrtf(positionMgrBrakeVx * positionMgrBrakeVx + positionMgrBrakeVy * positionMgrBrakeVy);
-	float remaining = speed - POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY;
 	positionMgrBrakeEntryTime += dt;
 
-	if (remaining <= 0.001f || positionMgrBrakeEntryTime >= POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MAX_TIME) {
-		positionMgrBrakeEntryActive = 0;
-		if (remaining > 0.0f) {         // safety cap reached, fall back to the old clamp
-			float scale = POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY / speed;
-			positionMgrBrakeVx *= scale;
-			positionMgrBrakeVy *= scale;
-		}
+	if (speed <= POSITION_MGR_POS_HOLD_BRAKE_ENTRY_END_SPEED || positionMgrBrakeEntryTime >= POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MAX_TIME) {
+		positionMgrBrakeEntryActive = 0;    // the target is already about zero, the normal end of braking follows (low ground speed or its timeout)
+		positionMgrBrakeVx = 0.0f;
+		positionMgrBrakeVy = 0.0f;
 		return 0;
 	}
-	/* Deceleration wanted: the firmest allowed, eased down so that it has reached the tail ramp value when the speed gets to BRAKE_MAX_VELOCITY */
-	float easeLimit = fmaxf(fastSqrtf(2.0f * POSITION_MGR_POS_HOLD_BRAKE_ENTRY_JERK * remaining), positionMgrBrakeDecel);
-	float wanted = fminf(POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL, easeLimit);
+	/* Deceleration wanted: the firmest allowed while fast, then proportional to the speed, so it fades out by itself. It builds up at ENTRY_JERK */
+	float wanted = fminf(positionMgrBrakeEntryDecel, speed / POSITION_MGR_POS_HOLD_BRAKE_ENTRY_TAU);
 	float maxChange = POSITION_MGR_POS_HOLD_BRAKE_ENTRY_JERK * dt;
 	positionMgrBrakeEntryAccel += constrainToRangeF(wanted - positionMgrBrakeEntryAccel, -maxChange, maxChange);
 
-	float newSpeed = fmaxf(speed - positionMgrBrakeEntryAccel * dt, POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY);
-	float scale = newSpeed / speed;
-	positionMgrBrakeVx *= scale;
-	positionMgrBrakeVy *= scale;
-	positionMgrBrakeAccFFx = -(positionMgrBrakeVx / newSpeed) * positionMgrBrakeEntryAccel;
-	positionMgrBrakeAccFFy = -(positionMgrBrakeVy / newSpeed) * positionMgrBrakeEntryAccel;
+	float ux = positionMgrBrakeVx / speed;      // direction of travel
+	float uy = positionMgrBrakeVy / speed;
+	float newSpeed = fmaxf(speed - positionMgrBrakeEntryAccel * dt, 0.0f);
+	positionMgrBrakeVx = ux * newSpeed;
+	positionMgrBrakeVy = uy * newSpeed;
+	positionMgrBrakeAccFFx = -ux * positionMgrBrakeEntryAccel;
+	positionMgrBrakeAccFFy = -uy * positionMgrBrakeEntryAccel;
 	setExpectedPositionVelocity(dt, positionMgrBrakeVx, positionMgrBrakeVy);   // limited by the position PID limit, raise that limit if releases above it should start smoothly
 	return 1;
 }

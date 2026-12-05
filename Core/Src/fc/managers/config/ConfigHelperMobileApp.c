@@ -16,9 +16,9 @@
 #define CFG_N_ALT_MASTER_PID 4
 #define CFG_N_ALT_RATE_PID   5
 #define CFG_N_POS_MASTER_PID 4
-#define CFG_N_POS_RATE_PID   7
+#define CFG_N_POS_RATE_PID   8
 #define CFG_N_STICK_GAIN     3
-#define CFG_N_DEVICE         5
+#define CFG_N_DEVICE         4
 #define CFG_N_MISC           9
 #define CFG_N_EST_PROCESS    5
 #define CFG_N_EST_MEASUREMENT 7
@@ -153,8 +153,9 @@ void mergeConfigDataFromMobileApp(int32_t *data, ConfigDataPacket *pkt) {
 		data[CALIB_PROP_POS_HOLD_RATE_PID_KD_ADDR] = v[2];
 		data[CALIB_PROP_POS_HOLD_RATE_PID_LIMIT_ADDR] = v[3];
 		data[CALIB_PROP_POS_HOLD_BRAKE_DECEL_ADDR] = v[4];
-		data[CALIB_PROP_POS_HOLD_VEL_FF_GAIN_ADDR] = v[5];
-		data[CALIB_PROP_POS_HOLD_DOB_ACC_GAIN_ADDR] = v[6];
+		data[CALIB_PROP_POS_HOLD_BRAKE_ENTRY_DECEL_ADDR] = v[5];
+		data[CALIB_PROP_POS_HOLD_VEL_FF_GAIN_ADDR] = v[6];
+		data[CALIB_PROP_POS_HOLD_DOB_ACC_GAIN_ADDR] = v[7];
 		break;
 	}
 	case SUB_CMD_STICK_GAIN: {
@@ -164,11 +165,10 @@ void mergeConfigDataFromMobileApp(int32_t *data, ConfigDataPacket *pkt) {
 		break;
 	}
 	case SUB_CMD_DEVICE: {
-		data[CALIB_PROP_MODEL_VERSION_ADDR] = v[0];
-		data[CALIB_PROP_BAT_TYPE_ADDR] = v[1];
-		data[CALIB_PROP_BAT_NOM_VOLT_ADDR] = v[2];
-		data[CALIB_PROP_FRAME_ALIGN_ERROR_ADDR] = v[3];
-		data[CALIB_PROP_DRONE_MOUNT_HEIGHT_ADDR] = v[4];
+		data[CALIB_PROP_BAT_TYPE_ADDR] = v[0];
+		data[CALIB_PROP_BAT_NOM_VOLT_ADDR] = v[1];
+		data[CALIB_PROP_FRAME_ALIGN_ERROR_ADDR] = v[2];
+		data[CALIB_PROP_DRONE_MOUNT_HEIGHT_ADDR] = v[3];
 		break;
 	}
 	case SUB_CMD_MISC: {
@@ -254,7 +254,7 @@ void sendConfigDataToMobileApp(int32_t *data, int32_t length, int32_t cmd, int32
 	}
 	case SUB_CMD_POS_RATE_PID: {
 		int32_t values[CFG_N_POS_RATE_PID] = { data[CALIB_PROP_POS_HOLD_RATE_PID_KP_ADDR], data[CALIB_PROP_POS_HOLD_RATE_PID_KI_ADDR], data[CALIB_PROP_POS_HOLD_RATE_PID_KD_ADDR], data[CALIB_PROP_POS_HOLD_RATE_PID_LIMIT_ADDR], data[CALIB_PROP_POS_HOLD_BRAKE_DECEL_ADDR],
-				data[CALIB_PROP_POS_HOLD_VEL_FF_GAIN_ADDR], data[CALIB_PROP_POS_HOLD_DOB_ACC_GAIN_ADDR] };
+				data[CALIB_PROP_POS_HOLD_BRAKE_ENTRY_DECEL_ADDR], data[CALIB_PROP_POS_HOLD_VEL_FF_GAIN_ADDR], data[CALIB_PROP_POS_HOLD_DOB_ACC_GAIN_ADDR] };
 		sendCRSFConfigData(values, CFG_N_POS_RATE_PID, cmd, subCmd);
 		break;
 	}
@@ -264,13 +264,13 @@ void sendConfigDataToMobileApp(int32_t *data, int32_t length, int32_t cmd, int32
 		break;
 	}
 	case SUB_CMD_DEVICE: {
-		int32_t values[CFG_N_DEVICE] = { data[CALIB_PROP_MODEL_VERSION_ADDR], data[CALIB_PROP_BAT_TYPE_ADDR], data[CALIB_PROP_BAT_NOM_VOLT_ADDR], data[CALIB_PROP_FRAME_ALIGN_ERROR_ADDR], data[CALIB_PROP_DRONE_MOUNT_HEIGHT_ADDR] };
+		int32_t values[CFG_N_DEVICE] = { data[CALIB_PROP_BAT_TYPE_ADDR], data[CALIB_PROP_BAT_NOM_VOLT_ADDR], data[CALIB_PROP_FRAME_ALIGN_ERROR_ADDR], data[CALIB_PROP_DRONE_MOUNT_HEIGHT_ADDR] };
 		sendCRSFConfigData(values, CFG_N_DEVICE, cmd, subCmd);
 		break;
 	}
 	case SUB_CMD_MISC: {
 		int32_t values[CFG_N_MISC] = { data[CALIB_PROP_THRUST_EXPO_ADDR], data[CALIB_PROP_RC_LIFTOFF_THROTTLE_ADDR], data[CALIB_PROP_ALT_HOLD_LIFT_OFF_ALT_ADDR], data[CALIB_PROP_MISSION_MAX_ALT_CLIMB_ADDR], data[CALIB_PROP_TILT_COMP_GAIN_ADDR], data[CALIB_PROP_TILT_COMP_FALL_TAU_ADDR],
-				data[CALIB_PROP_VENTURI_GAIN_ADDR], data[CALIB_PROP_VENTURI_FALL_TAU_ADDR],data[CALIB_PROP_MISSION_XTRACK_KP_ADDR] };
+				data[CALIB_PROP_VENTURI_GAIN_ADDR], data[CALIB_PROP_VENTURI_FALL_TAU_ADDR], data[CALIB_PROP_MISSION_XTRACK_KP_ADDR] };
 		sendCRSFConfigData(values, CFG_N_MISC, cmd, subCmd);
 		break;
 	}
