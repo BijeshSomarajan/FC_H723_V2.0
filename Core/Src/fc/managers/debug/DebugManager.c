@@ -98,14 +98,16 @@ void debugNoise() {
 	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA, 0);
 }
 
-void debugIMU() {
+void debugSensors() {
 	DEBUG_DATA_BUFFER[0] = sensorAttitudeData.pitch * 10;
 	DEBUG_DATA_BUFFER[1] = sensorAttitudeData.pitchRate * 10;
 	DEBUG_DATA_BUFFER[2] = sensorAttitudeData.roll * 10;
 	DEBUG_DATA_BUFFER[3] = sensorAttitudeData.rollRate * 10;
 	DEBUG_DATA_BUFFER[4] = sensorAttitudeData.heading * 10;
 	DEBUG_DATA_BUFFER[5] = sensorAttitudeData.yawRate * 10;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 6, CMD_FC_DATA, 0);
+	DEBUG_DATA_BUFFER[6] = positionCordinateData.zPosition * 100;
+	DEBUG_DATA_BUFFER[7] = positionCordinateData.zVelocity * 100;
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA, 0);
 }
 
 void debugIMUStr() {
@@ -193,11 +195,11 @@ void debufFCStatus() {
 }
 
 void debugHeading() {
-	DEBUG_DATA_BUFFER[0] = sensorAttitudeData.heading * 10;
-	DEBUG_DATA_BUFFER[1] = positionCordinateData.zPosition * 100;
-	DEBUG_DATA_BUFFER[2] = positionCordinateData.zVelocity * 100;
-	DEBUG_DATA_BUFFER[3] = positionCordinateData.zAcceleration * 1000;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
+	//DEBUG_DATA_BUFFER[0] = sensorAttitudeData.heading * 10;
+	DEBUG_DATA_BUFFER[0] = positionCordinateData.zPosition * 100;
+	DEBUG_DATA_BUFFER[1] = positionCordinateData.zVelocity * 100;
+	DEBUG_DATA_BUFFER[2] = positionCordinateData.zAcceleration * 100;
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA, 0);
 }
 
 extern VENTURI_ESTIMATE_DATA venturiEstimateData;
@@ -218,9 +220,9 @@ void debugTask() {
 	(void) dt;
 	//nowMs += dt;
 	//debugBattery();
-	debugRC();
+	//debugRC();
 	//debugModel();
-	//debugIMU();
+	debugSensors();
 	//debufFCStatus();
 	//debugALt();
 	//debugAltStr();
