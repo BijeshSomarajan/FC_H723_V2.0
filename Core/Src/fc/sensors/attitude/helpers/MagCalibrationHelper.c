@@ -356,8 +356,7 @@ uint8_t doMagCalibration(void) {
 			}
 			ellAdd(e, s[0], s[1], s[2]);
 			/* Stop only after the minimum run time AND once the sphere is covered in depth. */
-			if (indx >= MAG_CAL_MIN_RUN_SAMPLES && e->n >= MAG_CAL_MIN_SAMPLES
-					&& ellBinsFilled(e) >= MAG_CAL_MIN_BINS) {
+			if (indx >= MAG_CAL_MIN_RUN_SAMPLES && e->n >= MAG_CAL_MIN_SAMPLES 	&& ellBinsFilled(e) >= MAG_CAL_MIN_BINS) {
 				break;
 			}
 		}
