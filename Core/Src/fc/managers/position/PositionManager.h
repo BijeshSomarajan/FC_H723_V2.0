@@ -84,6 +84,7 @@
 #define POSITION_MGR_POS_HOLD_LATCH_ACC_MAX       0.5f   // m/s²
 
 /* DECEL: lower it for a gentler overall stop. Default, also configurable (CALIB_PROP_POS_HOLD_BRAKE_DECEL_ENTRY_ADDR) within MIN..MAX.
+ * A calibration value of zero or less disables the entry: every release then uses the original ramp.
  * This is a different scale from POS_HOLD_BRAKE_DECEL above (that one is the slow ramp for releases at or below ENTRY_MIN_SPEED). */
 #define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL        3.5f   // m/s2, firmest deceleration (about 20 deg of tilt at 0.171 m/s2 per deg)
 #define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MIN    1.5f   // m/s2

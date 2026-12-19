@@ -49,7 +49,7 @@ uint8_t positionMgrWasMissionOrRTHActive = 0;
 float positionMgrBrakeVx, positionMgrBrakeVy, positionMgrBrakeAccFFx, positionMgrBrakeAccFFy;
 /* Brake entry (release from a fast move): deceleration currently applied along the direction of travel, time spent, active flag */
 float positionMgrBrakeEntryAccel = 0.0f, positionMgrBrakeEntryTime = 0.0f;
-/* Firmest entry deceleration: the default, replaced at init by the calibration value */
+/* Firmest entry deceleration: the default, replaced at init by the calibration value. Zero = entry disabled (the original ramp is used for every release) */
 float positionMgrBrakeEntryDecel = POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL;
 uint8_t positionMgrBrakeEntryActive = 0;
 void managePositionTask(void);
@@ -91,9 +91,11 @@ uint8_t initPositionManager(void) {
 		positionMgrBrakeDecel = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_DECEL_ADDR));
 		positionMgrBrakeDecel = constrainToRangeF(positionMgrBrakeDecel, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MIN, POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX);
 
-		/* Entry deceleration (fast release). An unset (zero) value keeps the default, anything else is limited to its own range */
-		float entryDecel = fabs(get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_ENTRY_DECEL_ADDR));
-		if (entryDecel > 0.0f) {
+		/* Entry deceleration (fast release). Zero or negative disables the entry (the original ramp is used for every release), anything else is limited to its own range */
+		float entryDecel = get1KXScaledCalibrationValue(CALIB_PROP_POS_HOLD_BRAKE_ENTRY_DECEL_ADDR);
+		if (entryDecel <= 0.0f) {
+			positionMgrBrakeEntryDecel = 0.0f;
+		} else {
 			positionMgrBrakeEntryDecel = constrainToRangeF(entryDecel, POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MIN, POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MAX);
 		}
 
@@ -177,7 +179,7 @@ static void startBrakeEntry(void) {
 	float speed = fastSqrtf(positionMgrBrakeVx * positionMgrBrakeVx + positionMgrBrakeVy * positionMgrBrakeVy);
 	positionMgrBrakeEntryAccel = 0.0f;
 	positionMgrBrakeEntryTime = 0.0f;
-	positionMgrBrakeEntryActive = (speed > POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MIN_SPEED + 0.001f);
+	positionMgrBrakeEntryActive = (positionMgrBrakeEntryDecel > 0.0f) && (speed > POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MIN_SPEED + 0.001f);
 }
 
 /** One step of the brake entry. Returns 1 while it is running (the caller then skips the normal ramp). */
