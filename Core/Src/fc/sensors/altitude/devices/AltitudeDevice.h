@@ -23,7 +23,7 @@ extern DEVICE_ALTITUDE_DATA deviceAltitudeData;
 #define BARO_SENSOR_BMP581 1
 #define BARO_SENSOR_BMP390 2
 #define BARO_SENSOR_BMP388 3
-#define BARO_SENSOR_SELECTED BARO_SENSOR_BMP388
+#define BARO_SENSOR_SELECTED BARO_SENSOR_BMP581
 
 #define DEVICE_BARO_READ_FREQUENCY 100   // nominal sensor data rate (BMP388 ODR), used as the filter dt
 #define DEVICE_BARO_POLL_FREQUENCY 400   // poll limit: above the 200 Hz call rate, so every call polls (no jitter skips); a sample is taken only when the chip flags it new
