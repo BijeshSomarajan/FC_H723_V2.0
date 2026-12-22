@@ -82,8 +82,8 @@ void handleTerrainAssistedLanding(float dt) {
 		return;   // no usable terrain sensor: baro landing
 	}
 
-	float liftOffThrottle = fcStatusData.liftOffThrottlePercent * MAX_PERMISSIBLE_THROTTLE_DELTA;
-	if (tlState >= TL_TOUCHDOWN || fcStatusData.currentThrottle < liftOffThrottle || fcStatusData.altitudeHoldState != ALT_HOLD_STATE_LOCKED) {
+	// the throttle ramp-down puts the hold state in IDLE, which ends terrain control
+	if (tlState >= TL_TOUCHDOWN || fcStatusData.altitudeHoldState != ALT_HOLD_STATE_LOCKED) {
 		return;   // done, fallen back to baro, or the throttle ramp-down is in charge
 	}
 
@@ -93,7 +93,7 @@ void handleTerrainAssistedLanding(float dt) {
 
 	if (tlState == TL_IDLE) {
 		if (!valid || alt > tlLiftOffHeight) {
-			return;   // no sensor / too high: baro stepping
+			return;   // no sensor / too high: baro velocity descent
 		}
 		// Bumpless handover: keep the ref close to the aircraft
 		fcStatusData.altitudeRef = constrainToRangeF(fcStatusData.altitudeRef, z - ALT_COMMAND_TERRAIN_REF_MAX_LEAD, z + ALT_COMMAND_TERRAIN_REF_MAX_LEAD);
@@ -120,7 +120,7 @@ void handleTerrainAssistedLanding(float dt) {
 		return;   // caller sees the latch and ramps throttle down
 	}
 
-	// Sensor lost high up, or stuck in this phase too long: back to baro stepping
+	// Sensor lost high up, or stuck in this phase too long: back to baro velocity descent
 	if (tlInvalidTimer >= ALT_COMMAND_TERRAIN_INVALID_TOLERANCE || tlPhaseTimer >= ALT_COMMAND_TERRAIN_FINAL_TIMEOUT) {
 		tlState = TL_ABANDONED;
 		return;

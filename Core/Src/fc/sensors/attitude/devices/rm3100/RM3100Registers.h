@@ -10,6 +10,7 @@
 #define RM3100_STATUS_REG 0x34 // Hexadecimal address for the Status internal register
 #define RM3100_CCX1_REG 0x04   // Hexadecimal address for the Cycle Count X1 internal register
 #define RM3100_CCX0_REG 0x05   // Hexadecimal address for the Cycle Count X0 internal register
+#define RM3100_TMRC_REG 0x0B   // Hexadecimal address for the Continuous Measurement Mode update rate register (power-on default 0x96, about 37 Hz)
 
 #define RM3100_MEASUREMENT_REG 0xA4 // Hexadecimal address for the Cycle Count X0 internal register
 

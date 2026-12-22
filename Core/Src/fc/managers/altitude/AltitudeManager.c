@@ -1,11 +1,11 @@
 #include "AltitudeManager.h"
 
 #include <math.h>
+#include <stdint.h>
 
 #include "../../calibration/Calibration.h"
 #include "../../control/altitude/AltitudeControl.h"
 #include "../../control/ControlData.h"
-#include "../../dsp/LowPassFilter.h"
 #include "../../FCConfig.h"
 #include "../../logger/Logger.h"
 #include "../../memory/Memory.h"
@@ -21,23 +21,10 @@
 #include "../position/estimator/PositionEstimatorHelper.h"
 #include "../position/helpers/PositionManagerHelper.h"
 #include "helpers/AltitudeCommandHelper.h"
+#include "helpers/TerrainAsisstanceHelper.h"
 
 // Inner state variables
-float altMgrAltHoldActivationDt = 0;
-float altStabilizationDt = 0;
-uint8_t altMgrWasInStabMode = 0;
-
 ALTITUDE_CONTROL_GAINS altControlGains;
-
-LOWPASSFILTER altMgrThrottleControlLPF;
-LOWPASSFILTER altMgrAltHoldBrakingLPF;
-
-float altMgrPreviousThrottleControl = 0;
-float altMgrPreviousCurrentThrottle = 0;
-float altMgrCurrentThrottleDelta = 0;
-float altMgrCurrentThrottleRate = 0;
-float altMgrCurrentThrottleRateGain = 1.0f;
-float altMgrPreviousThrottle = 0.0f;
 
 float altMgrVelDtAccumulation = 0.0f;
 float altMgrAltDtAccumulation = 0.0f;
@@ -55,9 +42,17 @@ uint8_t wasLandingModeActive = 0;
 uint8_t wasTakeOffModeActive = 0;
 uint8_t wasAltChangeModeActive = 0;
 
+// Vertical velocity request (stick and altitude commands)
+float altMgrVelocityRef = 0.0f;               // m/s, accel-limited velocity request (non-zero = a velocity command is active)
+
 float altMgrTakeOffCommandAlt = 2.0f; //mts
 float altMgrTiltCompGain = ALT_MGR_TILT_COMP_GAIN;
 float altMgrTiltCompFadeTau = ALT_MGR_TILT_COMP_TAU_FADE;
+
+/** Desired vertical speed (m/s): the configured alt-hold speed. */
+float getAltitudeMaxVerticalSpeed(void) {
+	return altMgrAltSpeedGain;
+}
 
 void startAltitudeSensorsRead(void);
 void manageAltitudeTask(void);
@@ -73,8 +68,6 @@ uint8_t initAltitudeManager(void) {
 		logString("[Altitude Manager] All tasks   > Started\n");
 
 		fcStatusData.liftOffThrottlePercent = (float) getCalibrationValue(CALIB_PROP_RC_LIFTOFF_THROTTLE_ADDR) / (float) MAX_PERMISSIBLE_THROTTLE_DELTA;
-		lowPassFilterInit(&altMgrThrottleControlLPF, ALT_MGR_THROTTLE_CONTROL_LPF_FREQUENCY);
-		lowPassFilterInit(&altMgrAltHoldBrakingLPF, ALTITUDE_MGR_ALT_HOLD_BRAKE_REF_LPF_FREQ);
 
 		altControlGains.masterPGain = 1.0f;
 		altControlGains.ratePGain = 1.0f;
@@ -95,9 +88,7 @@ uint8_t initAltitudeManager(void) {
 		altMgrTiltCompFadeTau = get1KXScaledCalibrationValue(CALIB_PROP_TILT_COMP_FALL_TAU_ADDR);
 		altMgrTiltCompFadeTau = constrainToRangeF(altMgrTiltCompFadeTau, 0.0001f, ALT_MGR_TILT_COMP_TAU_FADE * 10);
 
-		char buf[128];
-		sprintf(buf, "[Altitude Manager] AltSpeedGain=%.2f, TiltCompGain:=%.2f, TiltCompFadeTau=%.2f\n", altMgrAltSpeedGain, altMgrTiltCompGain, altMgrTiltCompFadeTau);
-		logString(buf);
+		logPrintf("[Altitude Manager] AltSpeedGain=%.2f (desired alt velocity %.2f m/s), TiltCompGain:=%.2f, TiltCompFadeTau=%.2f\n", altMgrAltSpeedGain, getAltitudeMaxVerticalSpeed(), altMgrTiltCompGain, altMgrTiltCompFadeTau);
 
 		initAltCommandHelper(altMgrTakeOffCommandAlt);
 		initAltitudeControl();
@@ -138,29 +129,18 @@ void updateFlyingStatus(float dt) {
 	}
 }
 
+/**
+ * Throttle stick -> -1..+1 (linear).
+ * Exactly 0 whenever the stick is centred.
+ */
 __ATTR_ITCM_TEXT
-void handleThrottleChange(float dt) {
-	float currentStick = rcData.RC_EFFECTIVE_DATA[RC_TH_CHANNEL_INDEX];
-	float gain = currentStick * altMgrAltSpeedGain * dt;
-	//Helps in faster throttle rise at starting up and landing
-	if (fcStatusData.throttlePercent <= fcStatusData.liftOffThrottlePercent) {
-		gain *= ALT_MGR_ALT_PRE_LIFTOFF_SPEED_FACTOR;
+float altMgrGetNormalizedThrottle(void) {
+	if (rcData.throttleCentered) {
+		return 0.0f;
 	}
-	// Clean, unobstructed tracking of stick inputs
-	float nextThrottle = fcStatusData.currentThrottle + gain;
-	if (currentStick < 0.0f) { // Moving Down
-		if (nextThrottle > altMgrPreviousThrottle) {
-			nextThrottle = altMgrPreviousThrottle;
-		}
-	} else if (currentStick > 0.0f) { // Moving Up
-		if (nextThrottle < altMgrPreviousThrottle) {
-			nextThrottle = altMgrPreviousThrottle;
-		}
-	}
-	fcStatusData.currentThrottle = nextThrottle;
-	fcStatusData.currentThrottle = constrainToRangeF(fcStatusData.currentThrottle, 0, MAX_PERMISSIBLE_THROTTLE_DELTA);
-
-	altMgrPreviousThrottle = fcStatusData.currentThrottle;
+	float raw = rcData.RC_EFFECTIVE_DATA[RC_TH_CHANNEL_INDEX];   // already deadbanded
+	float n = constrainToRangeF(fabsf(raw) / ALT_MGR_STICK_RANGE, 0.0f, 1.0f);
+	return (raw < 0.0f) ? -n : n;
 }
 
 __ATTR_ITCM_TEXT
@@ -192,11 +172,13 @@ void updateHoverThrottleEstimate(float dt) {
 		return;
 	}
 #if ALT_CONTROL_HOVER_LEARN_ENABLED == 1
-	if (!fcStatusData.isFlying) {
-		return;
+	if (!fcStatusData.isFlying || fcStatusData.isLandingModeActive) {
+		return;   /* a landing is not hover, and on the ground the throttle winds down */
 	}
-	/* Climbing/descending throttle is not hover throttle */
-	if (fabsf(positionCordinateData.zVelocity) > ALT_CONTROL_HOVER_LEARN_VEL_MAX) {
+	/* Accelerating throttle is not hover throttle. A steady climb/descent at the configured speed is
+	 * close to it (drag excess only a few %), so it may teach the estimate; the next hover trims it. */
+	float learnVelMax = fmaxf(ALT_CONTROL_HOVER_LEARN_VEL_MAX, ALT_CONTROL_HOVER_LEARN_VEL_SPEED_FACTOR * getAltitudeMaxVerticalSpeed());
+	if (fabsf(positionCordinateData.zVelocity) > learnVelMax || fabsf(positionCordinateData.zAcceleration) > ALT_CONTROL_HOVER_LEARN_ACC_MAX) {
 		return;
 	}
 	/* Tilted flight needs extra throttle that is not hover thrust */
@@ -250,7 +232,7 @@ void calculateTiltCompThrottle(float dt) {
 }
 
 __ATTR_ITCM_TEXT
-void applyAltitudeControls(float dt) {
+void applyAltitudeControls(float dt, uint8_t isVelocityControlActive) {
 	altMgrVelDtAccumulation += dt;
 	altMgrAltDtAccumulation += dt;
 	while (altMgrAltDtAccumulation >= ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD || altMgrVelDtAccumulation >= ALTITUDE_MANAGEMENT_VEL_TASK_PERIOD) {
@@ -264,12 +246,12 @@ void applyAltitudeControls(float dt) {
 		//Alt position control
 		if (altMgrAltDtAccumulation >= ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD) {
 			switch (fcStatusData.altitudeHoldState) {
-			case ALT_HOLD_STATE_IDLE:
+			case ALT_HOLD_STATE_IDLE:   // restart the controller, then brake
 				resetAltitudeControl(1);
 				altMgrBrakingDt = 0;
 				fcStatusData.altitudeHoldState = ALT_HOLD_STATE_BRAKING;
 				break;
-			case ALT_HOLD_STATE_BRAKING:
+			case ALT_HOLD_STATE_BRAKING:   // rate loop at 0 m/s until the aircraft is still (or the time is up)
 				setExpectedAltitudeVelocity(0.0f);
 				fcStatusData.altitudeRef = positionCordinateData.zPosition;
 				altMgrBrakingDt += ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD;
@@ -282,8 +264,15 @@ void applyAltitudeControls(float dt) {
 					fcStatusData.altitudeHoldState = ALT_HOLD_STATE_LOCKED;
 				}
 				break;
-			case ALT_HOLD_STATE_LOCKED:
-				controlAltitudeAltWithGains(ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD, fcStatusData.altitudeRef, getClampedCurrentAltitude(), altControlGains);
+			case ALT_HOLD_STATE_LOCKED:   // velocity command -> rate loop, otherwise hold the reference altitude
+				if (isVelocityControlActive && altMgrVelocityRef != 0.0f) {
+					/* moving: the speed goes straight to the rate loop; the reference follows the aircraft,
+					 * so it is where the aircraft stopped when the speed reaches zero and the position loop holds it */
+					setExpectedAltitudeVelocity(altMgrVelocityRef);
+					fcStatusData.altitudeRef = getClampedCurrentAltitude();
+				} else {
+					controlAltitudeAltWithGains(ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD, fcStatusData.altitudeRef, getClampedCurrentAltitude(), altControlGains);
+				}
 				break;
 			}
 			altMgrAltDtAccumulation -= ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD;
@@ -340,7 +329,7 @@ void updateAltCommand() {
 			if (fcStatusData.isFlying) {
 				wasAltChangeModeActive = 1;
 				abortAltCommand();
-				startAltCommand(positionCordinateData.zPosition, fcStatusData.altitudeHome + getTargetAltForAltChangeCommand(), ALT_COMMAND_TYPE_NORMAL);
+				startAltCommand(positionCordinateData.zPosition, fminf(fcStatusData.altitudeHome + getTargetAltForAltChangeCommand(), fcStatusData.altitudeHome + ALT_MGR_MAX_ALT_ABOVE_HOME), ALT_COMMAND_TYPE_NORMAL);
 			} else {
 				skipAltCommand();
 			}
@@ -353,31 +342,47 @@ void updateAltCommand() {
 	}
 }
 
+/**
+ * Expected vertical velocity: the request moved from the current expected velocity (altMgrRefVel) by at most
+ * the acceleration limit. An upward request is dropped at the ceiling. Call once per tick while flying and in LOCKED.
+ */
+__ATTR_ITCM_TEXT
+float calculateExpectedVelocity(float velocityCommand, float dt) {
+	if (positionCordinateData.zPosition >= fcStatusData.altitudeHome + ALT_MGR_MAX_ALT_ABOVE_HOME && velocityCommand > 0.0f) {
+		velocityCommand = 0.0f;
+	}
+	return altMgrVelocityRef + constrainToRangeF(velocityCommand - altMgrVelocityRef, -ALT_MGR_MAX_ACCEL_PERMITTED * dt, ALT_MGR_MAX_ACCEL_PERMITTED * dt);
+}
+
 __ATTR_ITCM_TEXT
 void manageAltitude(float dt) {
-	updateAltCommand();
-	updateHoverThrottleEstimate(dt);
+	updateAltCommand();                  // start / abort the takeoff, landing and altitude-change commands
+	updateHoverThrottleEstimate(dt);     // learn the hover throttle
 
-	if (!rcData.throttleCentered || isAltCommandThrottleUpdateRequired()) {
+	float currentAlt = positionCordinateData.zPosition;
+	float normalizedThStickValue = altMgrGetNormalizedThrottle();   // -1..+1, 0 when centred
+	uint8_t isThStickActive = !rcData.throttleCentered;
 
-		//Reset automatic operations if stick is touched
-		if (!rcData.throttleCentered) {
-			fcStatusData.isTakeOffModeActive = 0;
-			fcStatusData.isLandingModeActive = 0;
-			fcStatusData.isAltChangeModeActive = 0;
-			resetAltCommandStates();
-			if (isMissionModeActive()) {
-				skipAltCommand();
-			}
+	/* The stick drives the thrust directly before lift-off, and in an emergency: the stick pushed to the bottom
+	 * cuts the throttle without any sensor. Within that range the stick only requests a velocity, so the throttle
+	 * dipping below lift-off during a normal descent changes nothing. */
+	uint8_t isThrustModeActive = isThStickActive && (!fcStatusData.isFlying || normalizedThStickValue <= -ALT_MGR_VEL_MODE_EXIT_STICK_THRESHOLD);
+
+	if (isThStickActive) {
+		/* Touching the stick cancels automatic operations */
+		fcStatusData.isTakeOffModeActive = 0;
+		fcStatusData.isLandingModeActive = 0;
+		fcStatusData.isAltChangeModeActive = 0;
+		resetAltCommandStates();
+		if (isMissionModeActive()) {
+			skipAltCommand();
 		}
+	}
 
-		fcStatusData.currentThrottle = altMgrThrottleControlLPF.output;
-		altMgrPreviousThrottle = fcStatusData.currentThrottle;
-
+	if (isThrustModeActive) {
+		/* DIRECT THRUST: the stick integrates the throttle from the last output; the altitude control is off */
+		fcStatusData.currentThrottle = constrainToRangeF(controlData.throttleControl + normalizedThStickValue * ALT_MGR_MANUAL_THROTTLE_SCALE * dt, 0, MAX_PERMISSIBLE_THROTTLE_DELTA);
 		controlData.altitudeControl = 0.0f;
-		resetAltitudeDOBControl();
-		handleThrottleChange(dt);
-		resetAltitudeControl(1);
 
 		fcStatusData.altitudeHoldState = ALT_HOLD_STATE_IDLE;
 		controlData.tiltCompThDelta = 0;
@@ -385,26 +390,54 @@ void manageAltitude(float dt) {
 
 		altMgrVelDtAccumulation = 0;
 		altMgrAltDtAccumulation = 0;
+		fcStatusData.altitudeRef = currentAlt;
 
-		updateFlyingStatus(dt);
-
-		fcStatusData.altitudeRef = positionCordinateData.zPosition;
+		resetAltitudeControl(1);   // PIDs and DOB
 
 		if (!isAltCommandMode()) {
 			resetAltCommandStates();
 		}
 		resetAltControlGains();
 	} else {
-		updateAltControlGains(dt);
-		applyAltitudeControls(dt);
+		/* VELOCITY CONTROL: the stick (or an altitude command) requests a velocity, zero velocity = hold */
+		uint8_t isVelocityControlActive = fcStatusData.isFlying && !(fcStatusData.isLandingModeActive && isTerrainLandingActive());   // a terrain landing owns its reference
+		if (isVelocityControlActive && fcStatusData.altitudeHoldState == ALT_HOLD_STATE_LOCKED) {
+			/* the stick has priority over an altitude command */
+			float vMax = getAltitudeMaxVerticalSpeed();
+			float vCmd = 0.0f;
+			if (isThStickActive) {
+				vCmd = normalizedThStickValue * vMax;
+			} else if (isAltCommandMode()) {
+				vCmd = getAltCommandVelocityRequest(currentAlt, vMax);
+			}
+			altMgrVelocityRef = calculateExpectedVelocity(vCmd, dt);
+			/* the base throttle drifts to the hover estimate, the rate loop absorbs it */
+			if (fcStatusData.hoverThrottle > 0.0f) {
+				float maxStep = fcStatusData.hoverThrottle * ALT_MGR_BASE_REBASE_RATE_RATIO * dt;
+				fcStatusData.currentThrottle += constrainToRangeF(fcStatusData.hoverThrottle - fcStatusData.currentThrottle, -maxStep, maxStep);
+			}
+		} else {
+			altMgrVelocityRef = positionCordinateData.zVelocity;   // keep seeded until LOCKED
+		}
+
+		/* mute the DOB while moving (requested faster than 0.05 m/s, or measured faster than 0.2 m/s): it would read the drag balance as a disturbance */
+		if (isVelocityControlActive && (fabsf(altMgrVelocityRef) > 0.05f || fabsf(positionCordinateData.zVelocity) > 0.2f)) {
+			resetAltControlGains();   // dobGain -> 0, estimate drains
+		} else {
+			updateAltControlGains(dt);
+		}
+
+		applyAltitudeControls(dt, isVelocityControlActive);
 		calculateTiltCompThrottle(dt);
 	}
 
+	/* altitude commands: thrust ramps and completion */
 	if (isAltCommandMode()) {
 		manageAltCommand(dt);
-		updateFlyingStatus(dt);
 	}
+	updateFlyingStatus(dt);   // every tick: set at lift-off, cleared after the throttle stays low
 
+	/* on the ground: keep the home altitude on the current position and hold the controllers reset */
 	if (!fcStatusData.isFlying) {
 		updateAltitudeHomeReference();
 		resetAltitudeControl(1);
@@ -414,14 +447,12 @@ void manageAltitude(float dt) {
 		altMgrAltDtAccumulation = 0;
 	}
 
-	// High-rate mixer equation now perfectly protected against stale values
+	/* final throttle = base + altitude control (rate loop) + DOB + tilt compensation */
 	controlData.throttleControlBase = fcStatusData.currentThrottle + controlData.altitudeControl;
 	controlData.throttleControl = controlData.throttleControlBase + controlData.altitudeDOBControl + controlData.tiltCompThDelta;
 	controlData.throttleControl = constrainToRangeF(controlData.throttleControl, 0, MAX_PERMISSIBLE_THROTTLE_DELTA);
 	fcStatusData.throttleControlPercent = controlData.throttleControl / MAX_PERMISSIBLE_THROTTLE_DELTA;
-	altMgrPreviousCurrentThrottle = fcStatusData.currentThrottle;
 	fcStatusData.throttlePercent = fcStatusData.currentThrottle / MAX_PERMISSIBLE_THROTTLE_DELTA;
-	lowPassFilterUpdate(&altMgrThrottleControlLPF, controlData.throttleControl, dt);
 }
 
 __ATTR_ITCM_TEXT
@@ -445,12 +476,6 @@ void doAltitudeManagement(void) {
 	if (fcStatusData.isConfigMode || fcStatusData.hasCrashed) {
 		resetAltitudeManager();
 		return;
-	}
-
-	if (fcStatusData.canStabilize) {
-		altMgrWasInStabMode = 1;
-	} else if (altMgrWasInStabMode && fcStatusData.isStabilized) {
-		altMgrWasInStabMode = 0;
 	}
 
 	uint8_t dataAvailableMask = loadAltitudeSensorsData();
@@ -506,12 +531,6 @@ void resetAltMgrStates() {
 	fcStatusData.throttleControlPercent = 0;
 	fcStatusData.hoverThrottle = 0;
 
-	altMgrPreviousThrottleControl = 0;
-	altMgrPreviousCurrentThrottle = 0;
-	altMgrCurrentThrottleRate = 0;
-	altMgrCurrentThrottleDelta = 0;
-	altMgrCurrentThrottleRateGain = 1.0f;
-	altMgrPreviousThrottle = 0.0f;
 	altMgrLowThDtAccumulation = 0;
 
 	sensorAltitudeData.altitudeTerrainZOffset = 0;
@@ -519,12 +538,12 @@ void resetAltMgrStates() {
 	altMgrWasTerrainModeActive = 0;
 
 	fcStatusData.altitudeHoldState = ALT_HOLD_STATE_IDLE;
-	lowPassFilterReset(&altMgrThrottleControlLPF);
-	lowPassFilterReset(&altMgrAltHoldBrakingLPF);
 
 	wasLandingModeActive = 0;
 	wasTakeOffModeActive = 0;
 	wasAltChangeModeActive = 0;
+
+	altMgrVelocityRef = 0.0f;
 
 	resetAltCommandStates();
 }

@@ -4,23 +4,33 @@
 #include <stdint.h>
 
 // ---------------------------------------------------------------------------
-// Takeoff completion
+// Command completion
 // ---------------------------------------------------------------------------
-#define ALT_COMMAND_TARGET_ALTITUDE_TOLERANCE              0.1f   // m, takeoff completes within this of the target
+#define ALT_COMMAND_TARGET_ALTITUDE_TOLERANCE              0.1f   // m, a command completes within this of its target
 
 // ---------------------------------------------------------------------------
-// Landing: PID-stepped descent (altitudeRef moves down in steps, PID holds each step)
+// Velocity-profiled altitude commands (takeoff climb, altitude change, baro descent)
+// A command requests a vertical speed; the altitude manager rate/accel-limits it and the
+// rate loop tracks it (the position reference stays on the aircraft), so every move is one
+// continuous ramp.
 // ---------------------------------------------------------------------------
-#define ALT_COMMAND_DISTANCE_STEP_MAX    2.0f
-#define ALT_COMMAND_DISTANCE_STEP_MIN    0.25f
-#define ALT_COMMAND_DISTANCE_STEP_GAIN   0.2f
-#define ALT_COMMAND_STEP_TIMEOUT         10.0f
-// ---------------------------------------------------------------------------
-// Base throttle reduction above lift-off throttle (landing)
-// ---------------------------------------------------------------------------
-#define ALT_COMMAND_POST_LIFTOFF_BASE_THROTTLE_RATE        30.0f  // throttle units/s, max rate (fixed for landing)
-#define ALT_COMMAND_MIN_BASE_THROTTLE_RATE                 (ALT_COMMAND_POST_LIFTOFF_BASE_THROTTLE_RATE * 0.25f) // throttle units/s, fine correction near target
-#define ALT_COMMAND_RATE_FULL_ERROR                        0.75f  // m of error at/above which the max rate is used
+// The speed limits are handed in by the caller (the altitude manager passes the configured desired
+// alt velocity, CALIB_PROP_ALT_HOLD_SPEED_ADDR) - nothing is hard-coded here.
+#define ALT_COMMAND_TAKEOFF_SPEED_FACTOR   0.7f   // climb after lift-off = configured speed * this (gentler start)
+#define ALT_COMMAND_PROFILE_DECEL          1.0f   // m/s^2, braking used to shape the approach (keep below the manager's ALT_MGR_VEL_ACCEL)
+#define ALT_COMMAND_APPROACH_GAIN          1.0f   // 1/s, near the target the requested speed is at most gain * distance
+#define ALT_COMMAND_ARRIVE_SPEED           0.15f  // m/s, aircraft must be this slow to finish
+
+// Baro landing descent rate: slows toward the home altitude, so touchdown speed is MIN
+#define ALT_COMMAND_LAND_RATE_GAIN         0.4f   // 1/s, rate = gain * (height above home + offset)
+#define ALT_COMMAND_LAND_RATE_OFFSET       0.3f   // m
+#define ALT_COMMAND_LAND_RATE_MIN          0.3f   // m/s, touchdown speed
+// (landing descent never exceeds the configured speed)
+
+// Touchdown without a terrain sensor: the altitude control pinned at its limit while the height does not change
+#define ALT_COMMAND_GROUND_CONTROL_RATIO   0.95f  // of the configured altitude control limit
+#define ALT_COMMAND_GROUND_ALT_BAND        0.15f  // m, peak-to-peak height variation (sensor noise) that still counts as not moving
+#define ALT_COMMAND_GROUND_HOLD_TIME       2.0f   // s
 
 // ---------------------------------------------------------------------------
 // Linear throttle ramps below lift-off throttle
@@ -41,10 +51,12 @@ void abortAltCommand(void);
 void skipAltCommand(void);
 void manageAltCommand(float dt);
 
+/* --- Velocity-reference interface (used by the altitude manager) --- */
+float getAltCommandVelocityRequest(float altitude, float vMax);  // requested vertical speed (+ = up) at this altitude, limited to vMax (m/s, positive)
+
 uint8_t isAltCommandMode(void);
 uint8_t isAltCommandComplete(void);
 uint8_t isAltCommandSkipped(void);
-uint8_t isAltCommandThrottleUpdateRequired(void);
 
 void setTargetAltForAltChangeCommand(float alt);
 float getTargetAltForAltChangeCommand(void);

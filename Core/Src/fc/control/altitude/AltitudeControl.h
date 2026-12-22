@@ -81,7 +81,6 @@ void resetAltitudeControlMaster(void);
 void resetAltitudeControlRate(void);
 void setExpectedAltitudeVelocity(float expectedVel);
 void resetAltitudeRIControl(void);
-void setAltitudeRIControl(float value);
 
 void resetAltitudeRateControl(void);
 void resetAltitudeMasterControl(void);

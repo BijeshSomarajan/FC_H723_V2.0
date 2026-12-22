@@ -72,10 +72,6 @@ void resetAltitudeControl(uint8_t hard) {
 	pidResetI(&altRatePID);
 }
 
-void setAltitudeRIControl(float value) {
-	altRatePID.i = constrainToRangeF(value, -altRateILimit, altRateILimit);
-}
-
 void resetAltitudeRateControl() {
 	pidReset(&altRatePID);
 	pidResetI(&altRatePID);

@@ -26,6 +26,8 @@ struct _FC_STATUS_DATA {
 	float positionXHome, positionYHome;
 	float positionZHome;
 
+	double positionXRefRc, positionYRefRc;
+
 	uint8_t isPositionHomeSet;
 	uint8_t postionHoldState;
 	uint8_t altitudeHoldState;

@@ -5,6 +5,7 @@
 #include "AltitudeCommon.h"
 
 uint8_t initAltitudeManager(void);
+float getAltitudeMaxVerticalSpeed(void);   // m/s, desired alt velocity from CALIB_PROP_ALT_HOLD_SPEED_ADDR
 void doAltitudeManagement(void);
 void resetAltitudeManager(void);
 
@@ -21,15 +22,9 @@ void resetAltitudeManager(void);
 #define ALTITUDE_MANAGEMENT_ALT_TASK_FREQUENCY 100
 #define ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD 1.0f/ALTITUDE_MANAGEMENT_ALT_TASK_FREQUENCY
 
-//Lift Off throttle and Throttle LPF settings
-#define ALT_MGR_DEFAULT_LIFTOFF_THROTTLE 300
-
-//Max permissible throttle
-#define ALT_MGR_MAX_PERMISSIBLE_THROTTLE   RC_CHANNEL_MIN_VALUE + ALT_MGR_MAX_PERMISSIBLE_THROTTLE_DELTA
 #define ALT_MGR_ALT_SPEED_GAIN_MAX  1.0f //meter per second
-#define ALT_MGR_ALT_PRE_LIFTOFF_SPEED_FACTOR 4.0f
+#define ALT_MGR_MANUAL_THROTTLE_SCALE        300.0f //throttle units per second at full stick (normalised -1..+1) when the stick drives the thrust directly
 
-#define ALT_MGR_THROTTLE_CONTROL_LPF_FREQUENCY 60.0f //The frequency at which the overall throttle is measured to create the baseline.
 
 
 /* --------------------------------------------------------------------------
@@ -49,8 +44,13 @@ void resetAltitudeManager(void);
 #define ALT_CONTROL_HOVER_LEARN_ENABLED        1
 // Learner time constant, s. Long: this is a slow trim, not a tracker.
 #define ALT_CONTROL_HOVER_LEARN_TAU            8.0f
-// Only learn when |zVelocity| is below this (m/s) - i.e. actually hovering.
+// Only learn when |zVelocity| is below this (m/s) - i.e. hovering or at a steady climb/descent.
+// The limit used is the larger of this and VEL_SPEED_FACTOR * the configured alt speed, so a steady
+// move at the configured speed still teaches the learner (throttle there is only a few % above hover).
 #define ALT_CONTROL_HOVER_LEARN_VEL_MAX        0.25f
+#define ALT_CONTROL_HOVER_LEARN_VEL_SPEED_FACTOR 1.3f
+// ... and only when the vertical acceleration (m/s^2) is below this: ramps up/down do not count.
+#define ALT_CONTROL_HOVER_LEARN_ACC_MAX        0.3f
 // Only learn when tilt lift factor cos(pitch)*cos(roll) is above this
 // (~cos(12deg)); tilted flight needs extra throttle that is NOT hover thrust.
 #define ALT_CONTROL_HOVER_LEARN_LIFT_MIN       0.978f
@@ -88,11 +88,33 @@ void resetAltitudeManager(void);
 #define ALT_MGR_MAX_ALT_DELTA 3.0f //This is a safety net , max alt delta in normal flying is expected to be within this limit.
 #define ALT_MGR_LANDING_DELTA 5.0f //While landing , the target is set below the home altitude.
 
+/* --------------------------------------------------------------------------
+ * Vertical VELOCITY mode (active while flying): throttle stick and altitude commands
+ * --------------------------------------------------------------------------
+ * The throttle stick (or an altitude command) requests a climb/descent RATE. The request is
+ * accel-limited and handed to the rate loop; altitudeRef stays on the aircraft while it moves.
+ * Centred stick = smooth stop, then the altitude it stopped at is held. Direct-thrust stick
+ * behaviour is kept only for pre-liftoff, touchdown and the throttle override.
+ */
+#define ALT_MGR_STICK_RANGE                (RC_CHANNEL_DELTA_VALUE / 2.0f)  // RC_EFFECTIVE_DATA throttle half-span (-500 .. +500); parenthesised: it is used as a divisor
+
+/* The desired vertical speed (full stick / command cruise speed) is NOT fixed here: it is the
+ * configured alt-hold speed (CALIB_PROP_ALT_HOLD_SPEED_ADDR, m/s, read at init and limited to
+ * ALT_MGR_ALT_SPEED_GAIN_MAX). See getAltitudeMaxVerticalSpeed(). */
+#define ALT_MGR_MAX_ACCEL_PERMITTED                  1.5f    // m/s^2, the velocity request changes at most this fast (speeding up and slowing down)
+
+// Direct thrust: the stick drives the thrust (no velocity / altitude-hold control) before lift-off, and whenever the stick is
+// pushed to the bottom (an emergency cut that does not depend on any sensor). Anywhere above that the stick requests a velocity.
+#define ALT_MGR_VEL_MODE_EXIT_STICK_THRESHOLD        0.90f   // normalised stick at/below -this
+
+// Ceiling and base throttle
+#define ALT_MGR_MAX_ALT_ABOVE_HOME         40.0f  // m, ceiling above home: a stick climb stops here and altitude commands are limited to it (set to your legal / operational limit)
+#define ALT_MGR_BASE_REBASE_RATE_RATIO     0.02f   // velocity mode: base throttle moves toward the hover estimate at most hover * this per second (slow: the rate loop sees it as a drift)
+
 /**
  * Brake configurations
  */
 #define ALTITUDE_MGR_ALT_HOLD_BRAKE_MIN_SPEED   0.1f
-#define ALTITUDE_MGR_ALT_HOLD_BRAKE_REF_LPF_FREQ   0.65f
 #define ALTITUDE_MGR_ALT_HOLD_BRAKE_MAX_PERIOD   15.0f
 
 /* Gain configurations */

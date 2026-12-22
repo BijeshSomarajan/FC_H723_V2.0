@@ -90,9 +90,10 @@ uint8_t loadAltitudeSensorsData(void) {
 	uint8_t flags = SENSOR_DATA_NONE;
 	if (deviceBaroLoadData()) {
 		flags |= SENSOR_DATA_BARO;
+		sensorAltitudeData.altitudeSL = deviceAltitudeData.altitudeSL;   // take the new sample first, then scale and filter it
+		sensorAltitudeData.altitudeSLUpdateDt = SENSOR_BARO_READ_PERIOD;   // nominal sample interval, as before
 		scaleSeaLevelAlt();
 		filterSeaLevelAlt(SENSOR_BARO_READ_PERIOD);
-		sensorAltitudeData.altitudeSL = deviceAltitudeData.altitudeSL;
 	}
 	if (fcStatusData.isTerrainSensorExist == 1) {
 		if (deviceLidarLoadData()) {
@@ -114,9 +115,11 @@ __ATTR_ITCM_TEXT
 uint8_t readAltitudeSensors(float dt) {
 	uint8_t status = 0;
 	sensorBaroReadDt += dt;
-	if (sensorBaroReadDt >= SENSOR_BARO_READ_PERIOD) {
-		sensorAltitudeData.altitudeSLUpdateDt = sensorBaroReadDt;
-		sensorBaroReadDt = 0;
+	if (sensorBaroReadDt >= SENSOR_BARO_POLL_PERIOD) {
+		sensorBaroReadDt -= SENSOR_BARO_POLL_PERIOD;   // keep the remainder so the poll rate is exact
+		if (sensorBaroReadDt >= SENSOR_BARO_POLL_PERIOD) {
+			sensorBaroReadDt = 0;   // after a long stall, do not fire a burst of reads
+		}
 		status = deviceBaroRead();
 	}
 
