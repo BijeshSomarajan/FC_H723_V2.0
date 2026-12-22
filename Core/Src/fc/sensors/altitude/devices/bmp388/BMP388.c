@@ -24,6 +24,9 @@
 /* In SPI mode the BMP388 clocks out one dummy byte before the register data */
 #define BMP388_SPI_DUMMY_BYTES 1
 #define BMP388_DATA_LEN        6
+/* The poll reads STATUS (0x03) together with the data (0x04..0x09) in one burst,
+ * so the data-ready bits and the data come from the same transaction */
+#define BMP388_POLL_LEN        (1 + BMP388_DATA_LEN)
 #define BMP388_MAX_READ_LEN    BMP388_CALIB_DATA_LEN
 
 /* ------------------------------------------------------------------ */
@@ -318,9 +321,14 @@ uint8_t deviceBaroLoadData(void) {
 /* Async Callback                                                     */
 /* ------------------------------------------------------------------ */
 void __deviceBaroBMP388Callback(uint8_t *buf, uint16_t len) {
-	if (len >= BMP388_DATA_LEN + BMP388_SPI_DUMMY_BYTES) {
-		memcpy(deviceAltitudeData.buffer, &buf[BMP388_SPI_DUMMY_BYTES], BMP388_DATA_LEN);
-		bmp388DataReady = 1;   // Data is safely inside memory bounds
+	if (len >= BMP388_POLL_LEN + BMP388_SPI_DUMMY_BYTES) {
+		const uint8_t mask = BMP388_STATUS_DRDY_PRESS | BMP388_STATUS_DRDY_TEMP;
+		const uint8_t *p = &buf[BMP388_SPI_DUMMY_BYTES];   // p[0] = STATUS, p[1..6] = data
+		// Take the sample only if the chip flags both values as new
+		if ((p[0] & mask) == mask) {
+			memcpy(deviceAltitudeData.buffer, &p[1], BMP388_DATA_LEN);
+			bmp388DataReady = 1;   // Data is safely inside memory bounds
+		}
 	}
 	bmp388TxInFlight = 0;  // Open the SPI4 bus line state again
 }
@@ -334,7 +342,7 @@ uint8_t deviceBaroRead(void) {
 		return 0;
 	}
 	bmp388TxInFlight = 1; // Secure bus lock before executing async command
-	if (!spi4ReadRegisterAsync(BMP388_REG_PRESS_DATA_XLSB, BMP388_DATA_LEN + BMP388_SPI_DUMMY_BYTES,
+	if (!spi4ReadRegisterAsync(BMP388_REG_STATUS, BMP388_POLL_LEN + BMP388_SPI_DUMMY_BYTES,
 			BMP388_DEVICE, __deviceBaroBMP388Callback)) {
 		bmp388TxInFlight = 0; // Rollback lock if initialization rejected
 		return 0;

@@ -419,8 +419,33 @@ uint8_t loadNextMissionOperationData() {
 	return 0;
 }
 
+void debugPrintMissionData(const MissionData *m) {
+	if (m == NULL) {
+		return;
+	}
+	logPrintf("[Mission] status:%d, count:%d, curWP:%d, limits: WP<%d, Ops<%d\n", m->status, m->waypointCount, m->currentWaypointIndex, NAV_MAX_WAYPOINTS, NAV_MAX_OPERATIONS);
+	uint8_t n = m->waypointCount;
+	if (n > NAV_MAX_WAYPOINTS) {
+		n = NAV_MAX_WAYPOINTS;   // never read past the array
+	}
+	for (uint8_t i = 0; i < n; i++) {
+		const MissionWPData *wp = &m->waypoints[i];
+		logPrintf("[WP %d] idx:%d lat:%.7f lon:%.7f vel:%.1f lock:%d st:%d ops:%d curOp:%d\n", i, wp->waypointIndex, wp->latitude, wp->longitude, wp->velocity, wp->courseLock, wp->status, wp->operationCount, wp->currentOperationIndex);
+		uint8_t ops = wp->operationCount;
+		if (ops > NAV_MAX_OPERATIONS) {
+			ops = NAV_MAX_OPERATIONS;
+		}
+		for (uint8_t j = 0; j < ops; j++) {
+			logPrintf("    [Op %d] op:%d val:%.1f st:%d\n", j, wp->operations[j].operation, wp->operations[j].value, wp->operations[j].status);
+		}
+	}
+}
+
 void _missionCallBack(uint8_t action) {
 	if (action == MISSION_ACTION_START) {
+#if MISSION_MGR_TRACE_ENABLED == 1
+		debugPrintMissionData(getMissionData());
+#endif
 		if (!fcStatusData.isMissionModeActive && !isRTHModeActive()) {   // not already running, RTH does not own the mission
 			currentMissionData = getMissionData();
 			fcStatusData.isMissionModeActive = startLoadedMission() ? 1 : 0;

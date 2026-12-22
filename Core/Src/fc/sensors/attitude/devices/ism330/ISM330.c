@@ -121,7 +121,9 @@ void ism330ConfigureGyro() {
 	 1        0       1         0       0       0        0        0       6.66 kHz , 00: ±250 dps
 	 1        0       1         0       1       1        0        0       6.66 kHz , 11: ±2000 dps
 	 */
-	deviceAttitudeData.bufferGyroTx[0] = 0b10101100;
+	//deviceAttitudeData.bufferGyroTx[0] = 0b10101100;   // ODR_G = 1010 (6.66 KHz), FS = ±2000 dps
+	deviceAttitudeData.bufferGyroTx[0] = 0b10011100;   // ODR_G = 1001 (3.33 KHz), FS = ±2000 dps
+
 	spi2WriteRegister(ISM330DHCX_CTRL2_G, deviceAttitudeData.bufferGyroTx, 1, ISM330_AG_DEVICE);
 
 }

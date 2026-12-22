@@ -126,7 +126,6 @@ void debugBattery() {
 }
 
 extern IMU_DATA imuData;
-extern LOWPASSFILTER altMgrAltHoldBrakingLPF;
 void debugALt() {
 	DEBUG_DATA_BUFFER[0] = fcStatusData.currentThrottle;
 	DEBUG_DATA_BUFFER[1] = controlData.altitudeControl;
@@ -136,7 +135,6 @@ void debugALt() {
 	DEBUG_DATA_BUFFER[5] = positionCordinateData.zPosition * 100;
 	DEBUG_DATA_BUFFER[6] = positionCordinateData.zVelocity * 100;
 	DEBUG_DATA_BUFFER[7] = fcStatusData.altitudeHoldState * 10;
-	DEBUG_DATA_BUFFER[8] = altMgrAltHoldBrakingLPF.output * 1000;
 	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA, 0);
 }
 
@@ -222,9 +220,9 @@ void debugTask() {
 	//debugBattery();
 	//debugRC();
 	//debugModel();
-	debugSensors();
+	//debugSensors();
 	//debufFCStatus();
-	//debugALt();
+	debugALt();
 	//debugAltStr();
 	//debugAltGraph();
 	//debugGnssData();

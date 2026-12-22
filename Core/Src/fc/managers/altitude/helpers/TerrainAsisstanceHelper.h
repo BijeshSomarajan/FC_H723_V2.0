@@ -12,7 +12,7 @@
 // Lift-off height (the configured takeoff height) is the boundary between baro
 // and terrain control:
 //   Takeoff: climb under terrain control until AGL reaches the lift-off height.
-//   Landing: 1. baro stepped descent until terrain AGL <= lift-off height
+//   Landing: 1. baro velocity descent until terrain AGL <= lift-off height
 //            2. altitudeRef ramps down, sink rate proportional to AGL
 //            3. touchdown -> existing throttle ramp-down
 //
