@@ -36,7 +36,7 @@ float altMgrCurrentTiltCompThDelta = 0.0f;
 float altMgrSLAltUpdateDt = 0;
 float altMgrTerrainAltUpdateDt = 0;
 uint8_t altMgrWasTerrainModeActive = 0;
-float altMgrAltSpeedGain = ALT_MGR_ALT_SPEED_GAIN_MAX; //Meter Per Sec
+float altMgrAltSpeedGain = 0.0001f; //Meter Per Sec, read from the configuration at init
 
 uint8_t wasLandingModeActive = 0;
 uint8_t wasTakeOffModeActive = 0;
@@ -78,7 +78,7 @@ uint8_t initAltitudeManager(void) {
 		fcStatusData.altitudeHoldState = ALT_HOLD_STATE_IDLE;
 
 		altMgrAltSpeedGain = get1KXScaledCalibrationValue(CALIB_PROP_ALT_HOLD_SPEED_ADDR);
-		altMgrAltSpeedGain = constrainToRangeF(altMgrAltSpeedGain, 0.0001f, ALT_MGR_ALT_SPEED_GAIN_MAX);
+		altMgrAltSpeedGain = fmaxf(altMgrAltSpeedGain, 0.0001f); //only keeps it above zero, the maximum is whatever is configured
 
 		altMgrTakeOffCommandAlt = get100XScaledCalibrationValue(CALIB_PROP_ALT_HOLD_LIFT_OFF_ALT_ADDR);
 
@@ -343,7 +343,7 @@ void updateAltCommand() {
 }
 
 /**
- * Expected vertical velocity: the request moved from the current expected velocity (altMgrRefVel) by at most
+ * Expected vertical velocity: the request moved from the current expected velocity (altMgrVelocityRef) by at most
  * the acceleration limit. An upward request is dropped at the ceiling. Call once per tick while flying and in LOCKED.
  */
 __ATTR_ITCM_TEXT

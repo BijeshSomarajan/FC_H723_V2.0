@@ -22,7 +22,6 @@ void resetAltitudeManager(void);
 #define ALTITUDE_MANAGEMENT_ALT_TASK_FREQUENCY 100
 #define ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD 1.0f/ALTITUDE_MANAGEMENT_ALT_TASK_FREQUENCY
 
-#define ALT_MGR_ALT_SPEED_GAIN_MAX  1.0f //meter per second
 #define ALT_MGR_MANUAL_THROTTLE_SCALE        300.0f //throttle units per second at full stick (normalised -1..+1) when the stick drives the thrust directly
 
 
@@ -99,8 +98,8 @@ void resetAltitudeManager(void);
 #define ALT_MGR_STICK_RANGE                (RC_CHANNEL_DELTA_VALUE / 2.0f)  // RC_EFFECTIVE_DATA throttle half-span (-500 .. +500); parenthesised: it is used as a divisor
 
 /* The desired vertical speed (full stick / command cruise speed) is NOT fixed here: it is the
- * configured alt-hold speed (CALIB_PROP_ALT_HOLD_SPEED_ADDR, m/s, read at init and limited to
- * ALT_MGR_ALT_SPEED_GAIN_MAX). See getAltitudeMaxVerticalSpeed(). */
+ * configured alt-hold speed (CALIB_PROP_ALT_HOLD_SPEED_ADDR, m/s, read at init, no limit in code).
+ * See getAltitudeMaxVerticalSpeed(). */
 #define ALT_MGR_MAX_ACCEL_PERMITTED                  1.5f    // m/s^2, the velocity request changes at most this fast (speeding up and slowing down)
 
 // Direct thrust: the stick drives the thrust (no velocity / altitude-hold control) before lift-off, and whenever the stick is
