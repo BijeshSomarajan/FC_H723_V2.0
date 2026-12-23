@@ -21,14 +21,15 @@
 #define ALT_COMMAND_APPROACH_GAIN          1.0f   // 1/s, near the target the requested speed is at most gain * distance
 #define ALT_COMMAND_ARRIVE_SPEED           0.15f  // m/s, aircraft must be this slow to finish
 
-// Baro landing descent rate: slows toward the home altitude, so touchdown speed is MIN
-#define ALT_COMMAND_LAND_RATE_GAIN         0.4f   // 1/s, rate = gain * (height above home + offset)
+// Landing descent rate: slows toward the ground, so touchdown speed is MIN. The height is the terrain
+// sensor's height above ground when it has one, otherwise the baro height above home.
+#define ALT_COMMAND_LAND_RATE_GAIN         0.4f   // 1/s, rate = gain * (height above ground + offset)
 #define ALT_COMMAND_LAND_RATE_OFFSET       0.3f   // m
 #define ALT_COMMAND_LAND_RATE_MIN          0.3f   // m/s, touchdown speed
 // (landing descent never exceeds the configured speed)
 
-// Touchdown without a terrain sensor: the altitude control pinned at its limit while the height does not change
-#define ALT_COMMAND_GROUND_CONTROL_RATIO   0.95f  // of the configured altitude control limit
+// Touchdown: the altitude control pinned at its limit while the height does not change
+#define ALT_COMMAND_GROUND_CONTROL_RATIO   0.95f  // of the largest downward control possible: the smaller of the configured control limit and the rate loop limit in throttle
 #define ALT_COMMAND_GROUND_ALT_BAND        0.15f  // m, peak-to-peak height variation (sensor noise) that still counts as not moving
 #define ALT_COMMAND_GROUND_HOLD_TIME       2.0f   // s
 
@@ -37,7 +38,6 @@
 // ---------------------------------------------------------------------------
 #define ALT_COMMAND_PRE_LIFTOFF_THROTTLE_INCREASE_RAMP_TIME  0.5f   // s, throttle 0 -> lift-off throttle
 #define ALT_COMMAND_PRE_LIFTOFF_THROTTLE_DECREASE_RAMP_TIME  0.3f   // s, lift-off throttle -> 0
-#define ALT_COMMAND_PRE_LIFTOFF_TERRAIN_THROTTLE_DECREASE_RAMP_TIME   2.5f  // s, lift-off throttle -> 0 after a terrain-detected touchdown
 #define ALT_COMMAND_THROTTLE_ZERO_TOLERANCE                  2.0f  // throttle units, landing completes at/below this
 
 typedef enum {

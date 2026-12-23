@@ -21,7 +21,6 @@
 #include "../position/estimator/PositionEstimatorHelper.h"
 #include "../position/helpers/PositionManagerHelper.h"
 #include "helpers/AltitudeCommandHelper.h"
-#include "helpers/TerrainAsisstanceHelper.h"
 
 // Inner state variables
 ALTITUDE_CONTROL_GAINS altControlGains;
@@ -400,7 +399,7 @@ void manageAltitude(float dt) {
 		resetAltControlGains();
 	} else {
 		/* VELOCITY CONTROL: the stick (or an altitude command) requests a velocity, zero velocity = hold */
-		uint8_t isVelocityControlActive = fcStatusData.isFlying && !(fcStatusData.isLandingModeActive && isTerrainLandingActive());   // a terrain landing owns its reference
+		uint8_t isVelocityControlActive = fcStatusData.isFlying;
 		if (isVelocityControlActive && fcStatusData.altitudeHoldState == ALT_HOLD_STATE_LOCKED) {
 			/* the stick has priority over an altitude command */
 			float vMax = getAltitudeMaxVerticalSpeed();

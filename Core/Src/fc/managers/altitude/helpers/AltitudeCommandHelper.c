@@ -1,5 +1,6 @@
 #include "AltitudeCommandHelper.h"
 
+#include <float.h>
 #include <math.h>
 #include <sys/_stdint.h>
 
@@ -21,10 +22,12 @@ AltCommandType altCommandType = ALT_COMMAND_TYPE_NORMAL;
 
 float altCommandTargetAltitude = 0.0f;
 float altCommandLiftOffThrottle = 0.0f;
-float altCommandGroundControl = 0.0f;   // downward altitude control (throttle units) that means "pinned at its limit"
+float altCommandGroundControl = 0.0f;   // downward altitude control (throttle units) that means "pinned at the control limit"
+float altCommandGroundAcc = 0.0f;       // the same for the rate loop limit (m/s^2); the real ceiling is the smaller of the two
 float altCommandGroundMin = 0.0f;       // lowest and highest height since the pinned window started
 float altCommandGroundMax = 0.0f;
 float altCommandGroundTime = 0.0f;      // s the control has been pinned without the height changing
+float altCommandLandLidarRate = FLT_MAX; // m/s, descent rate from the last terrain height; once the terrain sensor is lost the descent never gets faster than this
 float targetAltForAltChangeCommand;
 
 __ATTR_ITCM_TEXT
@@ -38,8 +41,7 @@ void adjustPreLiftOffBaseThrottle(float dt, uint8_t increasing) {
 		float rampRate = altCommandLiftOffThrottle / ALT_COMMAND_PRE_LIFTOFF_THROTTLE_INCREASE_RAMP_TIME;
 		fcStatusData.currentThrottle += rampRate * dt;
 	} else {
-		float rampTime = isTerrainLandingComplete() ? ALT_COMMAND_PRE_LIFTOFF_TERRAIN_THROTTLE_DECREASE_RAMP_TIME : ALT_COMMAND_PRE_LIFTOFF_THROTTLE_DECREASE_RAMP_TIME;
-		float rampRate = altCommandLiftOffThrottle / rampTime;
+		float rampRate = altCommandLiftOffThrottle / ALT_COMMAND_PRE_LIFTOFF_THROTTLE_DECREASE_RAMP_TIME;
 		fcStatusData.currentThrottle -= rampRate * dt;
 	}
 	fcStatusData.currentThrottle = constrainToRangeF(fcStatusData.currentThrottle, 0.0f, altCommandLiftOffThrottle + 1);
@@ -53,7 +55,9 @@ void startAltCommand(float currentAltitude, float targetAltitude, AltCommandType
 	altCommandType = type;
 	altCommandLiftOffThrottle = fcStatusData.liftOffThrottlePercent * MAX_PERMISSIBLE_THROTTLE_DELTA;
 	altCommandGroundControl = ALT_COMMAND_GROUND_CONTROL_RATIO * get10XScaledCalibrationValue(CALIB_PROP_ALT_HOLD_CONTROL_LIMIT_ADDR);
+	altCommandGroundAcc = ALT_COMMAND_GROUND_CONTROL_RATIO * get10XScaledCalibrationValue(CALIB_PROP_ALT_HOLD_RATE_PID_LIMIT_ADDR);
 	altCommandGroundTime = 0.0f;
+	altCommandLandLidarRate = FLT_MAX;
 	resetTerrainLandingStates();
 }
 
@@ -92,6 +96,7 @@ void resetAltCommandStates(void) {
 	altCommandTargetAltitude = 0.0f;
 	altCommandSkipped = 0;
 	altCommandGroundTime = 0.0f;
+	altCommandLandLidarRate = FLT_MAX;
 
 	resetTerrainLandingStates();
 }
@@ -99,7 +104,9 @@ void resetAltCommandStates(void) {
 /**
  * Requested vertical speed (+up) for the aircraft's current altitude. Approach to a target follows
  * v = sqrt(2*a*distance), and shrinks linearly with the distance close to the target. Landing
- * descends at a rate that falls toward the home altitude.
+ * descends at a rate that falls toward the ground: height above ground from the terrain sensor
+ * when it has a reading, otherwise the baro height above home. When the terrain sensor is lost
+ * (its blind zone near the ground) the descent keeps its last terrain based rate and never speeds up.
  */
 __ATTR_ITCM_TEXT
 float getAltCommandVelocityRequest(float altitude, float vMax) {
@@ -113,9 +120,17 @@ float getAltCommandVelocityRequest(float altitude, float vMax) {
 		return (err >= 0.0f) ? v : -v;
 	}
 	case ALT_COMMAND_TYPE_LANDING: {
-		float h = positionCordinateData.zPosition - fcStatusData.altitudeHome;
+		float h = 0.0f;
+		float rate = 0.0f;
+		if (getTerrainAltitude(&h)) {
+			altCommandLandLidarRate = ALT_COMMAND_LAND_RATE_GAIN * (h + ALT_COMMAND_LAND_RATE_OFFSET);
+			rate = altCommandLandLidarRate;
+		} else {
+			h = positionCordinateData.zPosition - fcStatusData.altitudeHome;
+			rate = fminf(ALT_COMMAND_LAND_RATE_GAIN * (h + ALT_COMMAND_LAND_RATE_OFFSET), altCommandLandLidarRate);
+		}
 		float vMinLand = fminf(ALT_COMMAND_LAND_RATE_MIN, vMax);   // never ask for more than the permitted speed
-		return -constrainToRangeF(ALT_COMMAND_LAND_RATE_GAIN * (h + ALT_COMMAND_LAND_RATE_OFFSET), vMinLand, vMax);
+		return -constrainToRangeF(rate, vMinLand, vMax);
 	}
 	default:
 		return 0.0f;
@@ -139,16 +154,18 @@ void handleTakeOff(float dt) {
 	}
 }
 
-/* Ground contact without a terrain sensor: the rate loop pushes down (descent still requested) and its control is
+/* Ground contact: the rate loop pushes down (descent still requested) and its control is
  * pinned at the limit, yet the height only wobbles within the band. Once timed in it stays timed in, so the
- * throttle can ramp down. */
+ * throttle can ramp down. The control cannot go further than the rate loop limit turned into throttle (the same
+ * conversion the controller uses: x hover / g) or the control limit, whichever is smaller. */
 __ATTR_ITCM_TEXT
 uint8_t isAltCommandGroundContact(float dt) {
 	if (altCommandGroundTime < ALT_COMMAND_GROUND_HOLD_TIME) {
 		float z = positionCordinateData.zPosition;
+		float pinnedControl = fminf(altCommandGroundControl, altCommandGroundAcc * fcStatusData.hoverThrottle / GRAVITY_MSS);
 		altCommandGroundMin = fminf(altCommandGroundMin, z);
 		altCommandGroundMax = fmaxf(altCommandGroundMax, z);
-		if ((controlData.altitudeControl > -altCommandGroundControl) || (altCommandGroundMax - altCommandGroundMin > ALT_COMMAND_GROUND_ALT_BAND)) {
+		if ((controlData.altitudeControl > -pinnedControl) || (altCommandGroundMax - altCommandGroundMin > ALT_COMMAND_GROUND_ALT_BAND)) {
 			altCommandGroundMin = z;
 			altCommandGroundMax = z;
 			altCommandGroundTime = 0.0f;
@@ -162,10 +179,7 @@ uint8_t isAltCommandGroundContact(float dt) {
 __ATTR_ITCM_TEXT
 void handleAltChangeAndLanding(float dt) {
 	// the descent / climb itself is driven by the manager's velocity generator; this only finishes the command
-	if (altCommandType == ALT_COMMAND_TYPE_LANDING) {
-		handleTerrainAssistedLanding(dt);   // advances terrain state; owns altitudeRef while active
-	}
-	if (altCommandType == ALT_COMMAND_TYPE_LANDING && (isTerrainLandingComplete() || isAltCommandGroundContact(dt))) {
+	if (altCommandType == ALT_COMMAND_TYPE_LANDING && isAltCommandGroundContact(dt)) {
 		fcStatusData.altitudeHoldState = ALT_HOLD_STATE_IDLE;
 		if (fcStatusData.currentThrottle >= ALT_COMMAND_THROTTLE_ZERO_TOLERANCE) {
 			adjustPreLiftOffBaseThrottle(dt, 0);
