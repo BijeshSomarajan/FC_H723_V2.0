@@ -27,7 +27,7 @@ float altCommandGroundAcc = 0.0f;       // the same for the rate loop limit (m/s
 float altCommandGroundMin = 0.0f;       // lowest and highest height since the pinned window started
 float altCommandGroundMax = 0.0f;
 float altCommandGroundTime = 0.0f;      // s the control has been pinned without the height changing
-float altCommandLandLidarRate = FLT_MAX; // m/s, descent rate from the last terrain height; once the terrain sensor is lost the descent never gets faster than this
+float altCommandLandTerrainRate = FLT_MAX; // m/s, descent rate from the last terrain height; once the terrain sensor is lost the descent never gets faster than this
 float targetAltForAltChangeCommand;
 
 __ATTR_ITCM_TEXT
@@ -57,7 +57,7 @@ void startAltCommand(float currentAltitude, float targetAltitude, AltCommandType
 	altCommandGroundControl = ALT_COMMAND_GROUND_CONTROL_RATIO * get10XScaledCalibrationValue(CALIB_PROP_ALT_HOLD_CONTROL_LIMIT_ADDR);
 	altCommandGroundAcc = ALT_COMMAND_GROUND_CONTROL_RATIO * get10XScaledCalibrationValue(CALIB_PROP_ALT_HOLD_RATE_PID_LIMIT_ADDR);
 	altCommandGroundTime = 0.0f;
-	altCommandLandLidarRate = FLT_MAX;
+	altCommandLandTerrainRate = FLT_MAX;
 	resetTerrainLandingStates();
 }
 
@@ -96,7 +96,7 @@ void resetAltCommandStates(void) {
 	altCommandTargetAltitude = 0.0f;
 	altCommandSkipped = 0;
 	altCommandGroundTime = 0.0f;
-	altCommandLandLidarRate = FLT_MAX;
+	altCommandLandTerrainRate = FLT_MAX;
 
 	resetTerrainLandingStates();
 }
@@ -123,11 +123,11 @@ float getAltCommandVelocityRequest(float altitude, float vMax) {
 		float h = 0.0f;
 		float rate = 0.0f;
 		if (getTerrainAltitude(&h)) {
-			altCommandLandLidarRate = ALT_COMMAND_LAND_RATE_GAIN * (h + ALT_COMMAND_LAND_RATE_OFFSET);
-			rate = altCommandLandLidarRate;
+			altCommandLandTerrainRate = ALT_COMMAND_LAND_RATE_GAIN * (h + ALT_COMMAND_LAND_RATE_OFFSET);
+			rate = altCommandLandTerrainRate;
 		} else {
 			h = positionCordinateData.zPosition - fcStatusData.altitudeHome;
-			rate = fminf(ALT_COMMAND_LAND_RATE_GAIN * (h + ALT_COMMAND_LAND_RATE_OFFSET), altCommandLandLidarRate);
+			rate = fminf(ALT_COMMAND_LAND_RATE_GAIN * (h + ALT_COMMAND_LAND_RATE_OFFSET), altCommandLandTerrainRate);
 		}
 		float vMinLand = fminf(ALT_COMMAND_LAND_RATE_MIN, vMax);   // never ask for more than the permitted speed
 		return -constrainToRangeF(rate, vMinLand, vMax);
@@ -165,7 +165,7 @@ uint8_t isAltCommandGroundContact(float dt) {
 		float pinnedControl = fminf(altCommandGroundControl, altCommandGroundAcc * fcStatusData.hoverThrottle / GRAVITY_MSS);
 		altCommandGroundMin = fminf(altCommandGroundMin, z);
 		altCommandGroundMax = fmaxf(altCommandGroundMax, z);
-		if ((controlData.altitudeControl > -pinnedControl) || (altCommandGroundMax - altCommandGroundMin > ALT_COMMAND_GROUND_ALT_BAND)) {
+		if ((controlData.altitudeControl > -pinnedControl) || (fabsf(positionCordinateData.zVelocity) > ALT_COMMAND_GROUND_MAX_SPEED) || (altCommandGroundMax - altCommandGroundMin > ALT_COMMAND_GROUND_ALT_BAND)) {
 			altCommandGroundMin = z;
 			altCommandGroundMax = z;
 			altCommandGroundTime = 0.0f;

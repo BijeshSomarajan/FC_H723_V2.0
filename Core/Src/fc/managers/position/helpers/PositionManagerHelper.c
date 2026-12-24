@@ -41,6 +41,15 @@ void updateTerrainAltDataReliability(float dt) {
 	}
 }
 
+/** The terrain sensor went silent: its last reading is stale, so trust is dropped at once and has to be rebuilt. */
+__ATTR_ITCM_TEXT
+void invalidateTerrainAltData(void) {
+	sensorAltitudeData.altitudeTerrainQual = 0;
+	sensorAltitudeData.altitudeTerrainDataValid = 0;
+	posManagerTerrainAltStableTime = 0;
+	fcStatusData.isTerrainAltDataReliable = 0;
+}
+
 __ATTR_ITCM_TEXT
 void updateGNSSDataReliability(float dt) {
 	// 1. Basic threshold check (Strictly requires 3D fix or higher)
@@ -146,17 +155,6 @@ void convertBodyToEarthCordinates(float xBody, float yBody, float heading, float
 	// The transpose rotation matrix operation
 	*xEarth = (xBody * headingCosValue) - (yBody * headingSinValue);
 	*yEarth = (xBody * headingSinValue) + (yBody * headingCosValue);
-}
-
-__ATTR_ITCM_TEXT
-float calculateDistance(double homeLat, double homeLon, double lat, double lon) {
-	float lat1 = convertDegToRadF((float) homeLat);
-	float lat2 = convertDegToRadF((float) lat);
-	float dLat = lat2 - lat1;
-	float dLon = convertDegToRadF((float) (lon - homeLon));
-	float x = dLon * cosApproxF((lat1 + lat2) * 0.5f);
-	float y = dLat;
-	return POSITION_GNSS_EARTH_RADIUS_METERS * fastSqrtf(x * x + y * y);
 }
 
 __ATTR_ITCM_TEXT

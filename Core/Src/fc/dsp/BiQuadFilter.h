@@ -11,7 +11,6 @@ struct _BIQUADFILTER {
 	float a0, a1, a2, b0, b1, b2;
 	float x1, x2, y, y1, y2;
 	float center_freq, sample_rate, Q, gainDB;
-	float lastCenterFreq;
 };
 
 #define BIQUAD_USE_FAST_SQRT       1

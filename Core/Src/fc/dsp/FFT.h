@@ -97,7 +97,8 @@ typedef enum {
 	FFT_PHASE_WINDOW,  // Apply window to the new buffer
 	FFT_PHASE_BITREV,  // Incremental bit reversal
 	FFT_PHASE_STAGES,  // Incremental butterfly calculation
-	FFT_PHASE_DONE     // Magnitude/peak calculation
+	FFT_PHASE_MAGNITUDE, // Incremental magnitude calculation
+	FFT_PHASE_DONE     // Noise floor and peak evaluation
 } FFTPhase;
 
 typedef struct {
@@ -119,6 +120,9 @@ typedef struct {
 	int i;                      // Current butterfly index within the group
 	int br_i;                   // Current index for bit reversal
 	int br_reversed;            // Current bit-reversed index
+	int magBin;                 // Current bin of the magnitude calculation
+	int magPeakBin;             // Strongest bin so far (bin 0 and the Nyquist bin excluded)
+	float magPeak;              // Magnitude of that bin
 	float windowBuffer[FFT_N];  // Temp buffer for overlap shift/storage
 	float noiseFloor;
 	float peakNoise;

@@ -2,7 +2,6 @@
 
 #include <sys/_stdint.h>
 
-#include "../../../logger/Logger.h"
 #include "../../../sensors/rc/RCSensor.h"
 #include "../../../status/FCStatus.h"
 #include "../../../util/MathUtil.h"
@@ -10,7 +9,7 @@
 #include "../PositionManager.h"
 #include "PositionManagerHelper.h"
 
-static int8_t rcTrimReading = 0;                // trim direction read on the last tick: 0 rest, +1 clockwise, -1 counter-clockwise
+static int8_t rcTrimReading = 0;                // trim direction read on the last tick: 0 rest, +1 counter-clockwise, -1 clockwise
 static float rcTrimReadingTime = 0.0f;           // s, how long that reading has held
 static uint8_t rcTrimReleased = 1;                // the trim has been at rest long enough since the last press
 
@@ -20,7 +19,7 @@ static float orbitRCReadRadius(void) {
 	return constrainToRangeF(r, ORBIT_RC_RADIUS_MIN, ORBIT_RC_RADIUS_MAX);
 }
 
-/** Trim joystick: the rest band reads 0 (no press), above it +1 (clockwise), below it -1 (counter-clockwise). */
+/** Trim joystick: the rest band reads 0 (no press), above it +1 (counter-clockwise), below it -1 (clockwise). Seen from above. */
 static int8_t orbitRCReadDirection(void) {
 	float rcFloat = (float) rcData.RC_DELTA_DATA[RC_ORBIT_DIRECTION_CHANNEL_INDEX];
 	if (rcFloat > RC_CHANNEL_MAX_VALUE * 0.7f && rcFloat < RC_CHANNEL_MAX_VALUE * 0.8f) {
@@ -61,10 +60,10 @@ static void orbitRCOnPress(int8_t dir) {
 	ORBIT_PARAMS p;
 	p.radius = orbitRCReadRadius();               // sampled once, now
 	p.speed = ORBIT_RC_SPEED;
-	p.ccw = (dir < 0) ? 0 : 1;
+	p.ccw = (dir < 0) ? 0 : 1;                     // below the rest band = clockwise, above it = counter-clockwise
 	p.faceOut = orbitRCReadFaceOut();
 	p.iterations = ORBIT_RC_ITERATIONS;
-	if (startOrbit(&p)) {                         // a rejection is logged by the helper: a new press is needed
+	if (startOrbit(&p)) {                         // after a rejection a new press is needed
 		fcStatusData.isOrbitModeActive = 1;
 	}
 }
@@ -92,7 +91,6 @@ void updateOrbitRC(float dt) {
 		if (cancelOrbitRC()) {
 			fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
 		}
-		logString("[Orbit] request dropped\n");
 	}
 }
 

@@ -447,8 +447,10 @@ void _missionCallBack(uint8_t action) {
 		debugPrintMissionData(getMissionData());
 #endif
 		if (!fcStatusData.isMissionModeActive && !isRTHModeActive()) {   // not already running, RTH does not own the mission
-			currentMissionData = getMissionData();
-			fcStatusData.isMissionModeActive = startLoadedMission() ? 1 : 0;
+			if (isMissionDataComplete()) {
+				currentMissionData = getMissionData();
+				fcStatusData.isMissionModeActive = startLoadedMission() ? 1 : 0;
+			}
 			MISSION_TRACE("[MM] CMD start %s\n", fcStatusData.isMissionModeActive ? "ok" : "rejected");
 		} else {
 			MISSION_TRACE("[MM] CMD start ignored\n");
@@ -499,11 +501,6 @@ __ATTR_ITCM_TEXT
 void resetWPStates() {
 	missionWPCompleteDt = 0;
 	missionWPDistanceFiltered = 0;
-}
-
-__ATTR_ITCM_TEXT
-void resetMissionModeStates() {
-	missionWasMissionModeActive = 0;
 }
 
 // Note: the position manager calls this every cycle while idle, so no trace here.

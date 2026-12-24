@@ -50,7 +50,7 @@ uint8_t getTerrainAltitude(float *altitude) {
 		return 0;
 	}
 	float h = sensorAltitudeData.altitudeTerrainFiltered;
-	if (h < SENSOR_LIDAR_ALT_MIN || h > SENSOR_LIDAR_ALT_MAX) {
+	if (h < SENSOR_TERRAIN_ALT_MIN || h > SENSOR_TERRAIN_ALT_MAX) {
 		return 0;
 	}
 	*altitude = fmaxf(h - tlMountHeight, 0.0f);

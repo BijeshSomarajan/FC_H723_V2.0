@@ -13,7 +13,6 @@
 #include "ConfigHelperDesktopApp.h"
 #include "ConfigHelperMobileApp.h"
 
-uint8_t manageConfigurationSave(void);
 uint8_t hasNewConfiguration(void);
 void manageConfigDataPacket(void);
 uint8_t configExcecPhaseLocked = 0;
@@ -93,13 +92,6 @@ void doConfigManagement() {
 }
 
 /**
- * Manages configuration save
- */
-uint8_t manageConfigurationSave() {
-	return saveCalibration();
-}
-
-/**
  * Checks if there is a new configuration
  */
 uint8_t hasNewConfiguration() {
@@ -112,6 +104,11 @@ uint8_t hasNewConfiguration() {
 void manageConfigDataPacket() {
 	ConfigDataPacket dataPacket = getConfigDataPacket();
 	uint8_t wasDebugEnabled = fcStatusData.isDebugEnabled;
+	// Armed or flying: only the FC data stream can be switched, every other packet would enter the config mode and is dropped
+	uint8_t isConfigAllowed = !fcStatusData.isFlying && !fcStatusData.canFly;
+	if (!isConfigAllowed && dataPacket.cmd != CMD_START_FC_DATA && dataPacket.cmd != CMD_STOP_FC_DATA) {
+		return;
+	}
 	fcStatusData.isDebugEnabled = 0;
 	if (dataPacket.cmd == CMD_START_FC_DATA) {
 		sendConfigDataToDektopApp(getCalibrationData(), 0, CMD_ACK_START_FC_DATA, dataPacket.subCmd);

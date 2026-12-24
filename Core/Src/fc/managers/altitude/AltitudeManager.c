@@ -28,12 +28,14 @@ ALTITUDE_CONTROL_GAINS altControlGains;
 float altMgrVelDtAccumulation = 0.0f;
 float altMgrAltDtAccumulation = 0.0f;
 float altMgrBrakingDt = 0.0f;
-float altMgrLowThDtAccumulation = 0.0f;
+float altMgrLowThDtAccumulation = 0.0f;       // s, low throttle at any vertical speed
+float altMgrLandedDtAccumulation = 0.0f;      // s, low throttle and no vertical movement
 
 float altMgrCurrentTiltCompThDelta = 0.0f;
 
 float altMgrSLAltUpdateDt = 0;
 float altMgrTerrainAltUpdateDt = 0;
+float altMgrTerrainSilentDt = 0;              // s since the last terrain sensor frame
 uint8_t altMgrWasTerrainModeActive = 0;
 float altMgrAltSpeedGain = 0.0001f; //Meter Per Sec, read from the configuration at init
 
@@ -112,19 +114,26 @@ void updateFlyingStatus(float dt) {
 	if (!fcStatusData.isFlying && fcStatusData.throttlePercent >= fcStatusData.liftOffThrottlePercent) {
 		fcStatusData.isFlying = 1;
 		altMgrLowThDtAccumulation = 0;
+		altMgrLandedDtAccumulation = 0;
 		fcStatusData.altitudeRef = positionCordinateData.zPosition;
 		controlData.tiltCompThDelta = 0;
 		altMgrCurrentTiltCompThDelta = 0.0f;
 		resetAltitudeControl(1.0f);
 		fcStatusData.altitudeHoldState = ALT_HOLD_STATE_IDLE;
 	} else if (fcStatusData.isFlying && fminf(fcStatusData.throttleControlPercent, fcStatusData.throttlePercent) < (fcStatusData.liftOffThrottlePercent * 0.3f)) {
-		if (altMgrLowThDtAccumulation >= ALT_MGR_THROTTLE_THRESHOLD_PERIOD) {
+		// Low throttle alone also happens in the air (fast descent, throttle cut), so the aircraft must stand still vertically as well
+		if (fabsf(positionCordinateData.zVelocity) > ALT_MGR_LANDED_MAX_VERTICAL_SPEED) {
+			altMgrLandedDtAccumulation = 0;
+		}
+		if (altMgrLandedDtAccumulation >= ALT_MGR_THROTTLE_THRESHOLD_PERIOD || altMgrLowThDtAccumulation >= ALT_MGR_LANDED_FALLBACK_PERIOD) {
 			fcStatusData.isFlying = 0;
 		} else {
+			altMgrLandedDtAccumulation += dt;
 			altMgrLowThDtAccumulation += dt;
 		}
 	} else {
 		altMgrLowThDtAccumulation = 0;
+		altMgrLandedDtAccumulation = 0;
 	}
 }
 
@@ -251,6 +260,12 @@ void applyAltitudeControls(float dt, uint8_t isVelocityControlActive) {
 				fcStatusData.altitudeHoldState = ALT_HOLD_STATE_BRAKING;
 				break;
 			case ALT_HOLD_STATE_BRAKING:   // rate loop at 0 m/s until the aircraft is still (or the time is up)
+				if (isVelocityControlActive && !rcData.throttleCentered) {
+					/* the pilot already asks for a new speed: take over from the present one (altMgrVelocityRef is seeded with it) */
+					fcStatusData.altitudeRef = positionCordinateData.zPosition;
+					fcStatusData.altitudeHoldState = ALT_HOLD_STATE_LOCKED;
+					break;
+				}
 				setExpectedAltitudeVelocity(0.0f);
 				fcStatusData.altitudeRef = positionCordinateData.zPosition;
 				altMgrBrakingDt += ALTITUDE_MANAGEMENT_ALT_TASK_PERIOD;
@@ -495,13 +510,25 @@ void doAltitudeManagement(void) {
 		altMgrWasTerrainModeActive = fcStatusData.isTerrainAltModeActive;
 	}
 
+	if (fcStatusData.isTerrainSensorExist == 1) {
+		if (dataAvailableMask & SENSOR_DATA_TERRAIN) {
+			altMgrTerrainSilentDt = 0.0f;
+		} else {
+			altMgrTerrainSilentDt += dt;
+			if (altMgrTerrainSilentDt >= ALT_MGR_TERRAIN_SILENT_PERIOD) {
+				altMgrTerrainSilentDt = ALT_MGR_TERRAIN_SILENT_PERIOD;
+				invalidateTerrainAltData();   // the checks below run only on a new frame, a silent sensor would stay valid forever
+			}
+		}
+	}
+
 	if (dataAvailableMask != SENSOR_DATA_NONE) {
 		if (dataAvailableMask & SENSOR_DATA_BARO) {
 			updateZPositionSL(sensorAltitudeData.altitudeSLZOffset, sensorAltitudeData.altitudeSLScaled, altMgrSLAltUpdateDt);
 			altMgrSLAltUpdateDt = 0.0f;
 		}
 		if (fcStatusData.isTerrainSensorExist == 1) {
-			if (dataAvailableMask & SENSOR_DATA_LIDAR) {
+			if (dataAvailableMask & SENSOR_DATA_TERRAIN) {
 				updateTerrainAltDataReliability(altMgrTerrainAltUpdateDt);
 				if (fcStatusData.isTerrainAltDataReliable && fcStatusData.isTerrainAltModeActive && sensorAltitudeData.altitudeTerrainDataValid) {
 					updateZPositionTerrain(sensorAltitudeData.altitudeTerrainZOffset, sensorAltitudeData.altitudeTerrain, sensorAltitudeData.altitudeTerrainQual, POSITION_TERRAIN_ALT_DIST_MIN, POSITION_TERRAIN_ALT_DIST_MAX, altMgrTerrainAltUpdateDt);
@@ -531,6 +558,7 @@ void resetAltMgrStates() {
 	fcStatusData.hoverThrottle = 0;
 
 	altMgrLowThDtAccumulation = 0;
+	altMgrLandedDtAccumulation = 0;
 
 	sensorAltitudeData.altitudeTerrainZOffset = 0;
 	sensorAltitudeData.altitudeSLZOffset = 0;

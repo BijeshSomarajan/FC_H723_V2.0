@@ -9,7 +9,7 @@ CONTROL_DATA controlData;
  +------------------+-------------------------------------------------+----------------------+--------------------------------+
  | Loop | Function | Typical Frequency | Sensor Used |
  +------------------+-------------------------------------------------+----------------------+--------------------------------+
- | Outer (Position) | Commands the target vertical velocity to correct| 50–100 Hz | Barometer or LiDAR for altitude|
+ | Outer (Position) | Commands the target vertical velocity to correct| 50–100 Hz | Barometer or terrain sensor for altitude|
  | | altitude errors. | | measurement. |
  +------------------+-------------------------------------------------+----------------------+--------------------------------+
  | Inner (Velocity) | Commands motor thrust to achieve the desired | 250–400+ Hz | IMU (accelerometer) for |

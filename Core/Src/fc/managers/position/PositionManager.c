@@ -243,7 +243,7 @@ void doBraking(float dt) {
 
 __ATTR_ITCM_TEXT
 void updatePositionRateCommand(float dt) {
-	if (isNavModeActive()) {
+	if (isNavModeActive() && isNavDataReliable()) {
 		if (isCruiseModeActive() || fcStatusData.postionHoldState == POS_HOLD_STATE_SETTLING || fcStatusData.postionHoldState == POS_HOLD_STATE_BRAKING || fcStatusData.postionHoldState == POS_HOLD_STATE_LOCKED) {
 			controlPositionRateWithGains(dt, 1.0f, 1.0f, 1.0f, positionMgrBrakeAccFFx, positionMgrBrakeAccFFy);
 			float pitchCommand, rollCommand;
@@ -330,7 +330,7 @@ void updatePositionCordinateCommand(float dt) {
 	}
 
 	if (!rcData.pitchCentered || !rcData.rollCentered) {
-		if (isCruiseModeActive()) {
+		if (isCruiseModeActive() && isNavDataReliable()) {
 			manageCruiseCommand(dt);
 		} else {
 			resetPositionCommands();
@@ -358,6 +358,15 @@ void updatePositionCordinateCommand(float dt) {
 	}
 
 	updateOrbitRC(dt);                      // radio press detection (starts an orbit when LOCKED) and dropping a request that RTH, a mission or lost navigation took over
+
+	if (isNavModeActive() && !isNavDataReliable()) {
+		// No reliable GNSS data, the position estimate is free running: stay level and let the altitude hold work. RTH, failsafe and a mission only pause: IDLE makes them brake, settle and relock when the data is back
+		resetBrakingStates();
+		resetPositionCommands();
+		positionMgrSettleStableTime = 0.0f;
+		fcStatusData.postionHoldState = POS_HOLD_STATE_IDLE;
+		return;
+	}
 
 	if (isNavModeActive() || isRTHModeActive() || isMissionModeActive()) {
 		switch (fcStatusData.postionHoldState) {

@@ -238,6 +238,39 @@ uint8_t spi4Init(void) {
 	return 1;
 }
 
+/** Restarts the bus after a transfer whose completion never came. The pending callback is dropped. Bounded waits only, so it can run in the read timer interrupt. */
+void spi4AbortTransfer(void) {
+	NVIC_DisableIRQ(DMA1_Stream0_IRQn);
+
+	LL_DMA_DisableStream(DMA1, LL_DMA_STREAM_0);
+	LL_DMA_DisableStream(DMA1, LL_DMA_STREAM_1);
+	uint32_t timeout_counter = SPI_ABORT_TIMEOUT_COUNT;
+	while ( (LL_DMA_IsEnabledStream(DMA1, LL_DMA_STREAM_0) || LL_DMA_IsEnabledStream(DMA1, LL_DMA_STREAM_1)) && timeout_counter > 0 ) {
+		timeout_counter--;
+	}
+	LL_SPI_DisableDMAReq_RX(SPI4);
+	LL_SPI_DisableDMAReq_TX(SPI4);
+	spi4DeselectAllDevices();
+
+	/* Switching the peripheral off and on empties its FIFOs, the configuration is kept */
+	LL_SPI_SuspendMasterTransfer(SPI4);
+	timeout_counter = SPI_ABORT_TIMEOUT_COUNT;
+	while ( LL_SPI_IsActiveMasterTransfer(SPI4) && timeout_counter > 0 ) {
+		timeout_counter--;
+	}
+	LL_SPI_Disable(SPI4);
+	LL_SPI_ClearFlag_SUSP(SPI4);
+	spi4ClearDMAFlags();
+	LL_SPI_Enable(SPI4);
+
+	spi4_async_callback = NULL;
+	spi4_async_len = 0;
+	spi4_async_busy = 0;
+
+	NVIC_ClearPendingIRQ(DMA1_Stream0_IRQn);
+	NVIC_EnableIRQ(DMA1_Stream0_IRQn);
+}
+
 uint8_t spi4ReadRegisterAsync(uint8_t reg, uint16_t rxLen, uint8_t device, spi_callback_t callback) {
 	if (spi4_async_busy) {
 		return 0;

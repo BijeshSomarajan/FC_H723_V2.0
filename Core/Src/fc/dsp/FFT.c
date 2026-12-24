@@ -97,6 +97,9 @@ void initFFTContext(FFTContext *ctx) {
 	ctx->phase = FFT_PHASE_IDLE;
 	ctx->br_i = 0;
 	ctx->br_reversed = 0;
+	ctx->magBin = 0;
+	ctx->magPeakBin = 0;
+	ctx->magPeak = 0.0f;
 	ctx->stage = 1;
 	ctx->start = 0;
 	ctx->i = 0;
@@ -129,6 +132,9 @@ void startFFTProcess(FFTContext *ctx) {
 	ctx->phase = FFT_PHASE_WINDOW; // start windowing
 	ctx->br_i = 0;
 	ctx->br_reversed = 0;
+	ctx->magBin = 0;
+	ctx->magPeakBin = 0;
+	ctx->magPeak = 0.0f;
 	ctx->stage = 1;
 	ctx->start = 0;
 	ctx->i = 0;
@@ -321,41 +327,42 @@ uint8_t processFFT(FFTContext *ctx, uint16_t processingBudget) {
 			ctx->start = 0;
 			ctx->stage++;
 		}
+		ctx->phase = FFT_PHASE_MAGNITUDE;
+	}
+
+// Magnitudes, a budget of bins per call
+	if (ctx->phase == FFT_PHASE_MAGNITUDE) {
+		while ( processingBudget > 0 && ctx->magBin <= FFT_HALF_N ) {
+			int bin = ctx->magBin++;
+			float re = ctx->fftData[bin].real;
+			float im = ctx->fftData[bin].imag;
+#if FFT_USE_FAST_SQRT==1
+			float raw = fastSqrtf(re * re + im * im);
+#else
+			float raw = sqrtf(re * re + im * im);
+#endif
+			if (bin == 0 || bin == FFT_HALF_N) {
+				ctx->fftMagnitudes[bin] = fftScaleEdge * raw;
+			} else {
+				float m = fftScaleFull * raw;
+				ctx->fftMagnitudes[bin] = m;
+				if (m > ctx->magPeak) {
+					ctx->magPeak = m;
+					ctx->magPeakBin = bin;
+				}
+			}
+			processingBudget--;
+		}
+		if (ctx->magBin <= FFT_HALF_N) {
+			return 0;
+		}
 		ctx->phase = FFT_PHASE_DONE;
 	}
 
-// Finalize magnitudes
+// Noise floor and peaks. The sample counter is not touched here: updateFFT() keeps filling the next hop while a frame is processed
 	if (ctx->phase == FFT_PHASE_DONE) {
-		ctx->fftSampleCount = 0;
-		float re0 = ctx->fftData[0].real;
-		float im0 = ctx->fftData[0].imag;
-#if FFT_USE_FAST_SQRT==1
-		ctx->fftMagnitudes[0] = fftScaleEdge * fastSqrtf(re0 * re0 + im0 * im0);
-#else
-        ctx->fftMagnitudes[0] = fftScaleEdge * sqrtf(re0*re0+im0*im0);
-#endif
-		float reN2 = ctx->fftData[FFT_HALF_N].real;
-		float imN2 = ctx->fftData[FFT_HALF_N].imag;
-#if FFT_USE_FAST_SQRT==1
-		ctx->fftMagnitudes[FFT_HALF_N] = fftScaleEdge * fastSqrtf(reN2 * reN2 + imN2 * imN2);
-#else
-        ctx->fftMagnitudes[FFT_HALF_N] = fftScaleEdge * sqrtf(reN2*reN2+imN2*imN2);
-#endif
-		float peak = 0.0f;
-		int peakBin = 0;
-		for (int bin = 1; bin < FFT_HALF_N; ++bin) {
-#if FFT_USE_FAST_SQRT==1
-			float raw = fastSqrtf(ctx->fftData[bin].real * ctx->fftData[bin].real + ctx->fftData[bin].imag * ctx->fftData[bin].imag);
-#else
-            float raw = sqrtf(ctx->fftData[bin].real*ctx->fftData[bin].real + ctx->fftData[bin].imag*ctx->fftData[bin].imag);
-#endif
-			float m = fftScaleFull * raw;
-			ctx->fftMagnitudes[bin] = m;
-			if (m > peak) {
-				peak = m;
-				peakBin = bin;
-			}
-		}
+		float peak = ctx->magPeak;
+		int peakBin = ctx->magPeakBin;
 
 		updateAdaptiveNoiseFloor(ctx, peak);
 		ctx->peakNoise = peak;

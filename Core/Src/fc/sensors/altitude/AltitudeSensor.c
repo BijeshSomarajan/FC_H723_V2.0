@@ -69,7 +69,7 @@ float getLidarTiltGain() {
 
 __ATTR_ITCM_TEXT
 static uint8_t isLidarSampleValid(float range, float qual) {
-	uint8_t lidarValid = (qual >= SENSOR_LIDAR_QUAL_MIN) && (range >= SENSOR_LIDAR_ALT_MIN) && (range <= SENSOR_LIDAR_ALT_MAX);
+	uint8_t lidarValid = (qual >= SENSOR_TERRAIN_QUAL_MIN) && (range >= SENSOR_TERRAIN_ALT_MIN) && (range <= SENSOR_TERRAIN_ALT_MAX);
 	if (lidarValid && lidarDataRejectStreak < SENSOR_LIDAR_MAX_REJECT_STREAK) {
 		float maxStep = SENSOR_LIDAR_NOISE_MARGIN + SENSOR_LIDAR_MAX_RATE * SENSOR_LIDAR_READ_PERIOD * (1 + lidarDataRejectStreak);
 		lidarValid = fabsf(range - lidarDataLastRange) <= maxStep;
@@ -97,7 +97,7 @@ uint8_t loadAltitudeSensorsData(void) {
 	}
 	if (fcStatusData.isTerrainSensorExist == 1) {
 		if (deviceLidarLoadData()) {
-			flags |= SENSOR_DATA_LIDAR;
+			flags |= SENSOR_DATA_TERRAIN;
 			float range = deviceAltitudeData.altitudeTerrain * getLidarTiltGain();   // your clamped tilt correction
 			float qual = deviceAltitudeData.altitudeTerrainQlty;
 			sensorAltitudeData.altitudeTerrainQual = qual;
@@ -115,11 +115,8 @@ __ATTR_ITCM_TEXT
 uint8_t readAltitudeSensors(float dt) {
 	uint8_t status = 0;
 	sensorBaroReadDt += dt;
-	if (sensorBaroReadDt >= SENSOR_BARO_POLL_PERIOD) {
-		sensorBaroReadDt -= SENSOR_BARO_POLL_PERIOD;   // keep the remainder so the poll rate is exact
-		if (sensorBaroReadDt >= SENSOR_BARO_POLL_PERIOD) {
-			sensorBaroReadDt = 0;   // after a long stall, do not fire a burst of reads
-		}
+	if (sensorBaroReadDt >= SENSOR_BARO_READ_PERIOD) {
+		sensorBaroReadDt = 0;
 		status = deviceBaroRead();
 	}
 

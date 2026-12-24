@@ -16,6 +16,8 @@
 #define ISM330_APPLY_ACC_TEMP_OFFSET_CORRECTION 0
 
 #define ISM330_AGT_ASYNC_BUFFER_SIZE 8
+// A transfer takes well under one read period. After this many read calls without its completion it is lost and the bus is restarted
+#define ISM330_TX_STUCK_CALLS 16
 
 void memsDeriveGyroSensitivity(void);
 void memsDeriveAccSensitivity(void);
@@ -25,6 +27,7 @@ void ism330ConfigureGyro(void);
 
 volatile uint8_t ism330TxInFlight = 0; // Blocks the SPI bus from being hammered
 volatile uint8_t ism330DataReady = 0; // Signals to the main loop that data is safe to process
+static uint8_t ism330TxStuckCount = 0; // Read calls made while the same transfer was still in flight
 
 uint8_t memsAGTCheckConnection() {
 	uint8_t status = spi2ReadRegister(ISM330DHCX_WHO_AM_I, deviceAttitudeData.bufferAccRx, 1, ISM330_AG_DEVICE);
@@ -206,7 +209,16 @@ __ATTR_ITCM_TEXT
 uint8_t deviceAccAndGyroRead(void) {
 	// If a transfer is already running, OR if the previous data hasn't
 	// been consumed yet, drop out to protect the SPI bus and buffer.
-	if (ism330TxInFlight || ism330DataReady) {
+	if (ism330TxInFlight) {
+		if (++ism330TxStuckCount >= ISM330_TX_STUCK_CALLS) {
+			spi2AbortTransfer();      // completion never came (DMA error): restart the bus, the next call reads again
+			ism330TxStuckCount = 0;
+			ism330TxInFlight = 0;
+		}
+		return 0;
+	}
+	ism330TxStuckCount = 0;
+	if (ism330DataReady) {
 		return 0;
 	}
 	ism330TxInFlight = 1; // Engage bus lock BEFORE launching async read
@@ -265,18 +277,30 @@ void deviceAccApplyTempOffsetCorrection(void) {
 #endif
 }
 
+/* Offset removal at full scale must saturate: the plain int16 subtraction wraps to the opposite sign */
+__ATTR_ITCM_TEXT
+static int16_t ism330RemoveOffset(int16_t raw, int16_t offset) {
+	int32_t value = (int32_t) raw - (int32_t) offset;
+	if (value > INT16_MAX) {
+		value = INT16_MAX;
+	} else if (value < INT16_MIN) {
+		value = INT16_MIN;
+	}
+	return (int16_t) value;
+}
+
 __ATTR_ITCM_TEXT
 void deviceAccApplyOffsetCorrection() {
-	deviceAttitudeData.rawAx -= deviceAttitudeData.offsetAx;
-	deviceAttitudeData.rawAy -= deviceAttitudeData.offsetAy;
-	deviceAttitudeData.rawAz -= deviceAttitudeData.offsetAz;
+	deviceAttitudeData.rawAx = ism330RemoveOffset(deviceAttitudeData.rawAx, deviceAttitudeData.offsetAx);
+	deviceAttitudeData.rawAy = ism330RemoveOffset(deviceAttitudeData.rawAy, deviceAttitudeData.offsetAy);
+	deviceAttitudeData.rawAz = ism330RemoveOffset(deviceAttitudeData.rawAz, deviceAttitudeData.offsetAz);
 }
 
 __ATTR_ITCM_TEXT
 void deviceGyroApplyOffsetCorrection() {
-	deviceAttitudeData.rawGx -= deviceAttitudeData.offsetGx;
-	deviceAttitudeData.rawGy -= deviceAttitudeData.offsetGy;
-	deviceAttitudeData.rawGz -= deviceAttitudeData.offsetGz;
+	deviceAttitudeData.rawGx = ism330RemoveOffset(deviceAttitudeData.rawGx, deviceAttitudeData.offsetGx);
+	deviceAttitudeData.rawGy = ism330RemoveOffset(deviceAttitudeData.rawGy, deviceAttitudeData.offsetGy);
+	deviceAttitudeData.rawGz = ism330RemoveOffset(deviceAttitudeData.rawGz, deviceAttitudeData.offsetGz);
 }
 
 __ATTR_ITCM_TEXT

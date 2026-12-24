@@ -17,13 +17,11 @@ typedef struct {
 	uint8_t iterations;    // mandatory
 } ORBIT_PARAMS;
 
-void initOrbitHelper(void);
-uint8_t startOrbit(const ORBIT_PARAMS *params);   // validates and begins. 1 = accepted, 0 = rejected (code logged)
+uint8_t startOrbit(const ORBIT_PARAMS *params);   // validates and begins. 1 = accepted, 0 = rejected
 void handleOrbit(float dt);                       // one step. No-op while idle
 uint8_t isOrbitActive(void);                      // started and not yet finished or cancelled
 uint8_t isOrbitComplete(void);                    // finished normally. Latched until the next startOrbit() or cancelOrbit()
 uint8_t cancelOrbit(void);                        // resets the states and cancels any heading command. 1 = it was running
-uint8_t getOrbitPhase(void);                      // for logging
 
 #define ORBIT_MIN_RADIUS            3.0f    // m
 #define ORBIT_MAX_RADIUS            10.0f   // m

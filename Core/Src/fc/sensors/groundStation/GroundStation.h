@@ -45,7 +45,7 @@ typedef void (*MissionCallback)(uint8_t missionCommand);
 
 uint8_t initGroundStation(MissionCallback missionCb);
 MissionData* getMissionData(void);
-void setMissionWPData(MissionWPData missionWPData);
+uint8_t isMissionDataComplete(void);
 void clearMissionData(void);
 
 #endif /* SRC_FC_SENSORS_GROUNDSTATION_GROUNDSTATION_H_ */

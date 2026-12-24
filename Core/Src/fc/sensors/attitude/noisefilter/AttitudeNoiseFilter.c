@@ -57,10 +57,7 @@ void updateNoiseFilterCoefficients() {
 		fftContextGyroX.hasProcessUpdate = 0;
 		for (int freqIndx = 0; freqIndx < SENSOR_FFT_GYRO_FREQUENCY_N; freqIndx++) {
 			float topXFreq = constrainToRangeF(fftContextGyroX.topFreq[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY, SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY);
-			if (fabsf(noiseFilterFftNtfGyroX[freqIndx].lastCenterFreq - topXFreq) >= SENSOR_FFT_NTF_CF_DELTA_THRESHOLD) {
-				processAdaptiveNotchFilter(&noiseFilterFftNtfGyroX[freqIndx], &noiseFilterXAdaptive[freqIndx], topXFreq, fftContextGyroX.topFreqBin[freqIndx], fftContextGyroX.fftMagnitudes);
-			}
-
+			processAdaptiveNotchFilter(&noiseFilterFftNtfGyroX[freqIndx], &noiseFilterXAdaptive[freqIndx], topXFreq, fftContextGyroX.topFreqBin[freqIndx], fftContextGyroX.fftMagnitudes);
 		}
 	}
 
@@ -68,10 +65,7 @@ void updateNoiseFilterCoefficients() {
 		fftContextGyroY.hasProcessUpdate = 0;
 		for (int freqIndx = 0; freqIndx < SENSOR_FFT_GYRO_FREQUENCY_N; freqIndx++) {
 			float topYFreq = constrainToRangeF(fftContextGyroY.topFreq[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY, SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY);
-			if (fabsf(noiseFilterFftNtfGyroY[freqIndx].lastCenterFreq - topYFreq) >= SENSOR_FFT_NTF_CF_DELTA_THRESHOLD) {
-				processAdaptiveNotchFilter(&noiseFilterFftNtfGyroY[freqIndx], &noiseFilterYAdaptive[freqIndx], topYFreq, fftContextGyroY.topFreqBin[freqIndx], fftContextGyroY.fftMagnitudes);
-			}
-
+			processAdaptiveNotchFilter(&noiseFilterFftNtfGyroY[freqIndx], &noiseFilterYAdaptive[freqIndx], topYFreq, fftContextGyroY.topFreqBin[freqIndx], fftContextGyroY.fftMagnitudes);
 		}
 	}
 
@@ -79,10 +73,7 @@ void updateNoiseFilterCoefficients() {
 		fftContextGyroZ.hasProcessUpdate = 0;
 		for (int freqIndx = 0; freqIndx < SENSOR_FFT_GYRO_FREQUENCY_N; freqIndx++) {
 			float topZFreq = constrainToRangeF(fftContextGyroZ.topFreq[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY, SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY);
-			if (fabsf(noiseFilterFftNtfGyroZ[freqIndx].lastCenterFreq - topZFreq) >= SENSOR_FFT_NTF_CF_DELTA_THRESHOLD) {
-				processAdaptiveNotchFilter(&noiseFilterFftNtfGyroZ[freqIndx], &noiseFilterZAdaptive[freqIndx], topZFreq, fftContextGyroZ.topFreqBin[freqIndx], fftContextGyroZ.fftMagnitudes);
-			}
-
+			processAdaptiveNotchFilter(&noiseFilterFftNtfGyroZ[freqIndx], &noiseFilterZAdaptive[freqIndx], topZFreq, fftContextGyroZ.topFreqBin[freqIndx], fftContextGyroZ.fftMagnitudes);
 		}
 	}
 
@@ -202,9 +193,12 @@ uint8_t initAttitudeNoiseFilter(float accSampleFrequency, float gyroSampleFreque
 		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroY[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY);
 		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroZ[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY);
 
-		noiseFilterXAdaptive[freqIndx].smoothedQ = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
-		noiseFilterYAdaptive[freqIndx].smoothedQ = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
-		noiseFilterZAdaptive[freqIndx].smoothedQ = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
+		noiseFilterXAdaptive[freqIndx].smoothedQ = ADAPTIVE_NOTCH_Q_MIN;
+		noiseFilterXAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
+		noiseFilterYAdaptive[freqIndx].smoothedQ = ADAPTIVE_NOTCH_Q_MIN;
+		noiseFilterYAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
+		noiseFilterZAdaptive[freqIndx].smoothedQ = ADAPTIVE_NOTCH_Q_MIN;
+		noiseFilterZAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
 	}
 
 #endif

@@ -29,9 +29,10 @@
 // (landing descent never exceeds the configured speed)
 
 // Touchdown: the altitude control pinned at its limit while the height does not change
-#define ALT_COMMAND_GROUND_CONTROL_RATIO   0.95f  // of the largest downward control possible: the smaller of the configured control limit and the rate loop limit in throttle
+#define ALT_COMMAND_GROUND_CONTROL_RATIO   0.35f  // of the largest downward control possible: the smaller of the configured control limit and the rate loop limit in throttle
 #define ALT_COMMAND_GROUND_ALT_BAND        0.15f  // m, peak-to-peak height variation (sensor noise) that still counts as not moving
-#define ALT_COMMAND_GROUND_HOLD_TIME       2.0f   // s
+#define ALT_COMMAND_GROUND_MAX_SPEED       0.1f   // m/s, vertical speed that still counts as not moving
+#define ALT_COMMAND_GROUND_HOLD_TIME       1.5f   // s
 
 // ---------------------------------------------------------------------------
 // Linear throttle ramps below lift-off throttle

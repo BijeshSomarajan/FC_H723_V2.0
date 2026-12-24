@@ -83,6 +83,9 @@ void resetAltitudeManager(void);
 #define ALT_MGR_TILT_COMP_MAX_LIMIT        50.0f   // Maximum allowed tilt compensation throttle contribution
 #define ALT_MGR_TILT_COMP_GAIN             2.0f    // Overall compensation gain; 1.0 = full calculated compensation
 #define ALT_MGR_THROTTLE_THRESHOLD_PERIOD  0.50f
+#define ALT_MGR_LANDED_MAX_VERTICAL_SPEED  0.5f     // m/s, low throttle counts as landed only below this: with the throttle cut in the air the aircraft passes it at once
+#define ALT_MGR_LANDED_FALLBACK_PERIOD     3.0f     // s of low throttle that count as landed at any measured speed (a wrong speed estimate must not keep the motors on)
+#define ALT_MGR_TERRAIN_SILENT_PERIOD      0.20f    // s without a terrain sensor frame before its last reading is dropped
 
 #define ALT_MGR_MAX_ALT_DELTA 3.0f //This is a safety net , max alt delta in normal flying is expected to be within this limit.
 #define ALT_MGR_LANDING_DELTA 5.0f //While landing , the target is set below the home altitude.

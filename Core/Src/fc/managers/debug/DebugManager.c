@@ -220,9 +220,9 @@ void debugTask() {
 	//debugBattery();
 	//debugRC();
 	//debugModel();
-	//debugSensors();
+	debugSensors();
 	//debufFCStatus();
-	debugALt();
+	//debugALt();
 	//debugAltStr();
 	//debugAltGraph();
 	//debugGnssData();

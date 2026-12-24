@@ -5,7 +5,7 @@
 #include "../AltitudeCommon.h"
 
 // ---------------------------------------------------------------------------
-// Terrain-sensor assistance (OPTIONAL; lidar, sonar, etc.)
+// Terrain-sensor assistance (OPTIONAL, any range sensor)
 // Heights are AGL at the landing gear: altitudeTerrainFiltered - MOUNT_HEIGHT.
 // No usable sensor = inert, takeoff stays purely baro based.
 //

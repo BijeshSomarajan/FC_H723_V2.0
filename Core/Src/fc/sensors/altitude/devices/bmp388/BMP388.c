@@ -24,10 +24,12 @@
 /* In SPI mode the BMP388 clocks out one dummy byte before the register data */
 #define BMP388_SPI_DUMMY_BYTES 1
 #define BMP388_DATA_LEN        6
-/* The poll reads STATUS (0x03) together with the data (0x04..0x09) in one burst,
+/* Each read takes STATUS (0x03) together with the data (0x04..0x09) in one burst,
  * so the data-ready bits and the data come from the same transaction */
-#define BMP388_POLL_LEN        (1 + BMP388_DATA_LEN)
+#define BMP388_READ_LEN        (1 + BMP388_DATA_LEN)
 #define BMP388_MAX_READ_LEN    BMP388_CALIB_DATA_LEN
+// Read calls without the completion of a transfer before it counts as lost and the bus is restarted
+#define BMP388_TX_STUCK_CALLS  5
 
 /* ------------------------------------------------------------------ */
 /* Local State                                                        */
@@ -35,6 +37,7 @@
 // Dual-Flag State Machine Pattern
 static volatile uint8_t bmp388TxInFlight = 0; // Lockout to prevent overlapping SPI DMA requests
 static volatile uint8_t bmp388DataReady = 0; // Signals when buffer contains new, completely copied data
+static uint8_t bmp388TxStuckCount = 0; // Read calls made while the same transfer was still in flight
 
 static float bmp388GroundPressure = 0.0f;
 static uint8_t bmp388IsCalibrated = 0;
@@ -54,6 +57,7 @@ static struct {
 static uint8_t bmp388Configure(void);
 static uint8_t bmp388ReadTrim(void);
 static void bmp388CalculateAltitude(void);
+static uint8_t bmp388ProcessSample(void);
 
 /* ------------------------------------------------------------------ */
 /* Register Access                                                    */
@@ -285,7 +289,7 @@ static void bmp388CalculateAltitude(void) {
 /* ------------------------------------------------------------------ */
 /* Data Processing                                                    */
 /* ------------------------------------------------------------------ */
-void deviceBaroDataProcess(void) {
+static uint8_t bmp388ProcessSample(void) {
 	uint8_t *b = deviceAltitudeData.buffer;
 	// Both values are unsigned 24-bit, pressure comes first
 	uint32_t rawPressure = ((uint32_t) b[2] << 16) | ((uint32_t) b[1] << 8) | b[0];
@@ -297,12 +301,13 @@ void deviceBaroDataProcess(void) {
 	float pressurePa = bmp388CompensatePressure(rawPressure, temperature);
 	deviceAltitudeData.temperature = temperature;
 
-	// Drop implausible samples so they cannot corrupt ground calibration
+	// Drop a failed or implausible sample: it must reach neither the altitude nor the ground calibration
 	if (pressurePa < BMP388_PRESS_MIN_PA || pressurePa > BMP388_PRESS_MAX_PA) {
-		return;
+		return 0;
 	}
 	deviceAltitudeData.pressure = convertPascalToHectoPascal(pressurePa);
 	bmp388CalculateAltitude();
+	return 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -310,9 +315,9 @@ void deviceBaroDataProcess(void) {
 /* ------------------------------------------------------------------ */
 uint8_t deviceBaroLoadData(void) {
 	if (bmp388DataReady) {
-		deviceBaroDataProcess();
+		uint8_t isValid = bmp388ProcessSample();
 		bmp388DataReady = 0; // Free the slot for the next transaction execution
-		return 1;
+		return isValid;
 	}
 	return 0;
 }
@@ -321,7 +326,7 @@ uint8_t deviceBaroLoadData(void) {
 /* Async Callback                                                     */
 /* ------------------------------------------------------------------ */
 void __deviceBaroBMP388Callback(uint8_t *buf, uint16_t len) {
-	if (len >= BMP388_POLL_LEN + BMP388_SPI_DUMMY_BYTES) {
+	if (len >= BMP388_READ_LEN + BMP388_SPI_DUMMY_BYTES) {
 		const uint8_t mask = BMP388_STATUS_DRDY_PRESS | BMP388_STATUS_DRDY_TEMP;
 		const uint8_t *p = &buf[BMP388_SPI_DUMMY_BYTES];   // p[0] = STATUS, p[1..6] = data
 		// Take the sample only if the chip flags both values as new
@@ -338,11 +343,20 @@ void __deviceBaroBMP388Callback(uint8_t *buf, uint16_t len) {
 /* ------------------------------------------------------------------ */
 uint8_t deviceBaroRead(void) {
 	// Decline execution if a DMA burst is active or unread data occupies the slot
-	if (bmp388TxInFlight || bmp388DataReady) {
+	if (bmp388TxInFlight) {
+		if (++bmp388TxStuckCount >= BMP388_TX_STUCK_CALLS) {
+			spi4AbortTransfer();      // completion never came (DMA error): restart the bus, the next call reads again
+			bmp388TxStuckCount = 0;
+			bmp388TxInFlight = 0;
+		}
+		return 0;
+	}
+	bmp388TxStuckCount = 0;
+	if (bmp388DataReady) {
 		return 0;
 	}
 	bmp388TxInFlight = 1; // Secure bus lock before executing async command
-	if (!spi4ReadRegisterAsync(BMP388_REG_STATUS, BMP388_POLL_LEN + BMP388_SPI_DUMMY_BYTES,
+	if (!spi4ReadRegisterAsync(BMP388_REG_STATUS, BMP388_READ_LEN + BMP388_SPI_DUMMY_BYTES,
 			BMP388_DEVICE, __deviceBaroBMP388Callback)) {
 		bmp388TxInFlight = 0; // Rollback lock if initialization rejected
 		return 0;

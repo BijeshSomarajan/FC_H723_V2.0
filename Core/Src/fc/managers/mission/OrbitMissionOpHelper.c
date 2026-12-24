@@ -3,19 +3,16 @@
 #include <math.h>
 #include <sys/_stdint.h>
 
-#include "../../logger/Logger.h"
 #include "../../status/FCStatus.h"
 #include "../position/helpers/PositionManagerHelper.h"
 #include "../position/PositionManager.h"
 
 uint8_t decodeOrbitValue(float value, ORBIT_PARAMS *p) {
 	if (!(value >= 0.0f) || value > 16777215.0f) {   // also rejects NaN
-		logPrintf("[Orbit] bad value:%.1f\n", value);
 		return 0;
 	}
 	uint32_t packed = (uint32_t) (value + 0.5f);
-	if (packed & ORBIT_VALUE_RESERVED_MASK) {
-		logPrintf("[Orbit] reserved bit set, value:%lu\n", (unsigned long) packed);
+	if (packed & ORBIT_VALUE_RESERVED_MASK) {        // reserved bit set
 		return 0;
 	}
 	uint32_t iterations = (packed >> ORBIT_VALUE_ITER_SHIFT) & ORBIT_VALUE_ITER_MASK;

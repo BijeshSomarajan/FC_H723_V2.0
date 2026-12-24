@@ -20,6 +20,14 @@
 
 #define BMP581_DEVICE FC_SPI4_DEVICE1
 #define CALIB_SAMPLES 100
+#define BMP581_DATA_LEN 6
+// Read calls without the completion of a transfer before it counts as lost and the bus is restarted
+#define BMP581_TX_STUCK_CALLS 5
+// The chip measures on its own clock, so a read can come before the next sample is ready. A burst equal to the last one is the same sample and is skipped, at most this many in a row
+#define BMP581_MAX_REPEATED_READS 4
+// Operating range of the chip. Anything outside is a failed read
+#define BMP581_PRESS_MIN_PA 30000.0f
+#define BMP581_PRESS_MAX_PA 125000.0f
 
 /* ------------------------------------------------------------------ */
 /* Local State                                                        */
@@ -27,6 +35,9 @@
 // Dual-Flag State Machine Pattern
 static volatile uint8_t bmp581TxInFlight = 0; // Lockout to prevent overlapping SPI DMA requests
 static volatile uint8_t bmp581DataReady = 0; // Signals when buffer contains new, completely copied data
+static uint8_t bmp581TxStuckCount = 0; // Read calls made while the same transfer was still in flight
+static uint8_t bmp581LastRaw[BMP581_DATA_LEN]; // Last sample handed over, to recognise a repeated read
+static uint8_t bmp581RepeatedReads = 0;
 
 static float bmp581GroundPressure = 0.0f;
 static uint8_t bmp581IsCalibrated = 0;
@@ -39,6 +50,7 @@ static int bmp581CalibCount = 0;
 /* ------------------------------------------------------------------ */
 static uint8_t bmp581Configure(void);
 static void bmp581CalculateAltitude(void);
+static uint8_t bmp581ProcessSample(void);
 
 /* ------------------------------------------------------------------ */
 /* Connection Check                                                   */
@@ -190,13 +202,19 @@ void bmp581CalculateAltitude(void) {
 /* ------------------------------------------------------------------ */
 /* Data Processing                                                    */
 /* ------------------------------------------------------------------ */
-void deviceBaroDataProcess(void) {
+static uint8_t bmp581ProcessSample(void) {
 	uint8_t *b = deviceAltitudeData.buffer;
 	deviceAltitudeData.rawTemperature = (int32_t) ((((uint32_t) b[2] << 16) | ((uint16_t) b[1] << 8) | b[0]) << 8) >> 8;
 	deviceAltitudeData.rawPressure = ((uint32_t) b[5] << 16) | ((uint16_t) b[4] << 8) | b[3];
+	float pressurePa = (float) deviceAltitudeData.rawPressure / 64.0f;
+	// Drop a failed read (all zeros or ones): it must reach neither the altitude nor the ground calibration
+	if (pressurePa < BMP581_PRESS_MIN_PA || pressurePa > BMP581_PRESS_MAX_PA) {
+		return 0;
+	}
 	deviceAltitudeData.temperature = (float) deviceAltitudeData.rawTemperature / 65536.0f;
-	deviceAltitudeData.pressure = convertPascalToHectoPascal((float) deviceAltitudeData.rawPressure / 64.0f);
+	deviceAltitudeData.pressure = convertPascalToHectoPascal(pressurePa);
 	bmp581CalculateAltitude();
+	return 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -204,9 +222,9 @@ void deviceBaroDataProcess(void) {
 /* ------------------------------------------------------------------ */
 uint8_t deviceBaroLoadData(void) {
 	if (bmp581DataReady) {
-		deviceBaroDataProcess();
+		uint8_t isValid = bmp581ProcessSample();
 		bmp581DataReady = 0; // Free the slot for the next transaction execution
-		return 1;
+		return isValid;
 	}
 	return 0;
 
@@ -216,8 +234,14 @@ uint8_t deviceBaroLoadData(void) {
 /* Async Callback                                                     */
 /* ------------------------------------------------------------------ */
 void __deviceBaroBMP581Callback(uint8_t *buf, uint16_t len) {
-	memcpy(deviceAltitudeData.buffer, buf, len);
-	bmp581DataReady = 1;   // Data is safely inside memory bounds
+	if (bmp581RepeatedReads < BMP581_MAX_REPEATED_READS && memcmp(buf, bmp581LastRaw, BMP581_DATA_LEN) == 0) {
+		bmp581RepeatedReads++;   // The chip has no new sample yet
+	} else {
+		bmp581RepeatedReads = 0;
+		memcpy(bmp581LastRaw, buf, BMP581_DATA_LEN);
+		memcpy(deviceAltitudeData.buffer, buf, len);
+		bmp581DataReady = 1;   // Data is safely inside memory bounds
+	}
 	bmp581TxInFlight = 0;  // Open the SPI4 bus line state again
 }
 
@@ -226,11 +250,20 @@ void __deviceBaroBMP581Callback(uint8_t *buf, uint16_t len) {
 /* ------------------------------------------------------------------ */
 uint8_t deviceBaroRead(void) {
 	// Decline execution if a DMA burst is active or unread data occupies the slot
-	if (bmp581TxInFlight || bmp581DataReady) {
+	if (bmp581TxInFlight) {
+		if (++bmp581TxStuckCount >= BMP581_TX_STUCK_CALLS) {
+			spi4AbortTransfer();      // completion never came (DMA error): restart the bus, the next call reads again
+			bmp581TxStuckCount = 0;
+			bmp581TxInFlight = 0;
+		}
+		return 0;
+	}
+	bmp581TxStuckCount = 0;
+	if (bmp581DataReady) {
 		return 0;
 	}
 	bmp581TxInFlight = 1; // Secure bus lock before executing async command
-	if (!spi4ReadRegisterAsync(BMP581_REG_TEMP_DATA_XLSB, 6, BMP581_DEVICE, __deviceBaroBMP581Callback)) {
+	if (!spi4ReadRegisterAsync(BMP581_REG_TEMP_DATA_XLSB, BMP581_DATA_LEN, BMP581_DEVICE, __deviceBaroBMP581Callback)) {
 		bmp581TxInFlight = 0; // Rollback lock if initialization rejected
 		return 0;
 	}
