@@ -12,6 +12,8 @@
 #include "../../imu/IMU.h"
 #include "../../logger/Logger.h"
 #include "../../sensors/altitude/AltitudeSensor.h"
+#include "../../sensors/altitude/devices/AltitudeDevice.h"
+#include "../../sensors/altitude/devices/tfmini/TFMini.h"
 #include "../../sensors/attitude/AttitudeSensor.h"
 #include "../../sensors/battery/BatterySensor.h"
 #include "../../sensors/position/GNSS.h"
@@ -19,7 +21,8 @@
 #include "../../status/FCStatus.h"
 #include "../../timers/Scheduler.h"
 #include "../altitude/helpers/AltitudeCommandHelper.h"
-#include "../config/ConfigHelper.h"
+#include "../config/ConfigHelperCommon.h"
+#include "../config/ConfigHelperDesktopApp.h"
 #include "../position/common/PositionCommon.h"
 #include "../position/estimator/PositionEstimator.h"
 #include "../position/estimator/VenturiBiasEstimator.h"
@@ -37,7 +40,6 @@ uint8_t initDebugManager(void) {
 }
 
 char buf[256];
-extern float testGNSSRV, testGNSSRP;
 void debugString() {
 	sprintf(buf, "%.2f,%.2f,%.2f\n", sensorAttitudeData.heading, batteryData.voltage, sensorAltitudeData.altitudeTerrain);
 	logString(buf);
@@ -49,32 +51,22 @@ void debugGPS() {
 	DEBUG_DATA_BUFFER[2] = fcStatusData.isPositionHomeSet * 1000;
 	DEBUG_DATA_BUFFER[3] = positionCordinateData.xPosition * 1000;
 	DEBUG_DATA_BUFFER[4] = positionCordinateData.yPosition * 1000;
-	sendConfigData(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
 }
 
-uint8_t sendX = 0;
 void debugRC() {
-	DEBUG_DATA_BUFFER[0] = getRCValue(RC_START_CHANNEL_INDEX);
-	DEBUG_DATA_BUFFER[1] = rcData.RC_DELTA_DATA[RC_TH_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[2] = rcData.RC_DELTA_DATA[RC_YAW_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[3] = rcData.RC_DELTA_DATA[RC_PITCH_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[4] = rcData.RC_DELTA_DATA[RC_ROLL_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[5] = rcData.RC_DELTA_DATA[RC_NAV_CHANNEL_INDEX];
-	//DEBUG_DATA_BUFFER[6] = rcData.RC_DELTA_DATA[RC_VARIO_CHANNEL_INDEX];
-	DEBUG_DATA_BUFFER[7] = fcStatusData.isLandingModeActive;
-	DEBUG_DATA_BUFFER[8] = fcStatusData.isTerrainAltModeActive;
-	DEBUG_DATA_BUFFER[9] = fcStatusData.isNavModeActive;
-	DEBUG_DATA_BUFFER[10] = fcStatusData.isNavRTHModeActive;
-	DEBUG_DATA_BUFFER[11] = fcStatusData.isFailSafeModeActive;
-	DEBUG_DATA_BUFFER[12] = fcStatusData.isRCHealthy;
-	sendConfigData(DEBUG_DATA_BUFFER, 13, CMD_FC_DATA);
+	DEBUG_DATA_BUFFER[0] = rcData.RC_DELTA_DATA[RC_ORBIT_DIRECTION_CHANNEL_INDEX];
+	DEBUG_DATA_BUFFER[1] = rcData.RC_DELTA_DATA[RC_ORBIT_RADIUS_CHANNEL_INDEX];
+	DEBUG_DATA_BUFFER[2] =  rcData.RC_DELTA_DATA[RC_ORBIT_FACE_CHANNEL_INDEX];
+	DEBUG_DATA_BUFFER[3] = fcStatusData.isOrbitModeActive;
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
 }
 
 void debugModel() {
 	DEBUG_DATA_BUFFER[0] = positionCordinateData.xVelocity * 100;
 	DEBUG_DATA_BUFFER[1] = positionCordinateData.yVelocity * 100;
 	DEBUG_DATA_BUFFER[2] = sensorAttitudeData.heading * 10;
-	sendConfigData(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA, 0);
 }
 
 void debugPID() {
@@ -90,7 +82,7 @@ void debugPID() {
 	DEBUG_DATA_BUFFER[7] = sensorAttitudeData.yawCtrlRate * 10;
 	DEBUG_DATA_BUFFER[8] = controlData.yawControl * 10;
 
-	sendConfigData(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA, 0);
 }
 
 void debugNoise() {
@@ -103,17 +95,19 @@ void debugNoise() {
 	DEBUG_DATA_BUFFER[5] = sensorAttitudeData.gzDSFiltered * 10;
 	DEBUG_DATA_BUFFER[6] = positionCordinateData.zVelocity * 1000;
 	DEBUG_DATA_BUFFER[7] = fcStatusData.currentThrottle;
-	sendConfigData(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA, 0);
 }
 
-void debugIMU() {
+void debugSensors() {
 	DEBUG_DATA_BUFFER[0] = sensorAttitudeData.pitch * 10;
 	DEBUG_DATA_BUFFER[1] = sensorAttitudeData.pitchRate * 10;
 	DEBUG_DATA_BUFFER[2] = sensorAttitudeData.roll * 10;
 	DEBUG_DATA_BUFFER[3] = sensorAttitudeData.rollRate * 10;
 	DEBUG_DATA_BUFFER[4] = sensorAttitudeData.heading * 10;
 	DEBUG_DATA_BUFFER[5] = sensorAttitudeData.yawRate * 10;
-	sendConfigData(DEBUG_DATA_BUFFER, 6, CMD_FC_DATA);
+	DEBUG_DATA_BUFFER[6] = positionCordinateData.zPosition * 100;
+	DEBUG_DATA_BUFFER[7] = positionCordinateData.zVelocity * 100;
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA, 0);
 }
 
 void debugIMUStr() {
@@ -128,11 +122,10 @@ void debugBattery() {
 	DEBUG_DATA_BUFFER[2] = fcStatusData.batteryAlertState * 10;
 	DEBUG_DATA_BUFFER[3] = batteryData.voltage * 10;
 	DEBUG_DATA_BUFFER[4] = controlData.batteryDepletionGain * 10;
-	sendConfigData(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
 }
 
 extern IMU_DATA imuData;
-extern LOWPASSFILTER altMgrAltHoldBrakingLPF;
 void debugALt() {
 	DEBUG_DATA_BUFFER[0] = fcStatusData.currentThrottle;
 	DEBUG_DATA_BUFFER[1] = controlData.altitudeControl;
@@ -142,8 +135,7 @@ void debugALt() {
 	DEBUG_DATA_BUFFER[5] = positionCordinateData.zPosition * 100;
 	DEBUG_DATA_BUFFER[6] = positionCordinateData.zVelocity * 100;
 	DEBUG_DATA_BUFFER[7] = fcStatusData.altitudeHoldState * 10;
-	DEBUG_DATA_BUFFER[8] = altMgrAltHoldBrakingLPF.output * 1000;
-	sendConfigData(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA, 0);
 }
 
 void debugGnssData() {
@@ -163,33 +155,25 @@ void debufFFT() {
 
 }
 
-extern VENTURI_ESTIMATE_DATA venturiEstimateData;
-extern PID altPID;
-extern PID altRatePID;
-extern PID altAccPID;
-void debugAltStr() {
-	sprintf(buf, "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\n", sensorAttitudeData.pitch, sensorAttitudeData.roll, sensorAltitudeData.altitudeSLFiltered * 100, sensorAltitudeData.altitudeTerrain * 100, venturiEstimateData.venturiBias * 100,
-			positionCordinateData.zPosition * 100, positionCordinateData.zVelocity * 100, positionCordinateData.zAcceleration * 100, altPID.pid * 100, altRatePID.pid * 100, altAccPID.pid, controlData.tiltCompThDelta, controlData.altitudeDOBControl, controlData.throttleControl);
-	logString(buf);
-}
-
+extern DEVICE_ALTITUDE_DATA deviceAltitudeData;
+extern TFMini tfMini;
 void debugAltGraph() {
-	DEBUG_DATA_BUFFER[0] = sensorAltitudeData.altitudeSLFiltered * 1000;
-	DEBUG_DATA_BUFFER[1] = positionCordinateData.zPosition * 1000;
-	DEBUG_DATA_BUFFER[2] = positionCordinateData.zVelocity * 1000;
-	DEBUG_DATA_BUFFER[3] = positionCordinateData.zAcceleration * 100;
-	sendConfigData(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA);
+	DEBUG_DATA_BUFFER[0] = sensorAltitudeData.altitudeTerrainFiltered * 100;
+	DEBUG_DATA_BUFFER[1] = deviceAltitudeData.altitudeTerrainQlty * 100;
+	DEBUG_DATA_BUFFER[2] = tfMini.distance * 100;
+	DEBUG_DATA_BUFFER[3] = tfMini.strength;
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
 }
 
 void debugNavStates() {
-	DEBUG_DATA_BUFFER[0] = fcStatusData.isNavCruiseModeActive * 100;
+	DEBUG_DATA_BUFFER[0] = fcStatusData.isCruiseModeActive * 100;
 	DEBUG_DATA_BUFFER[1] = fcStatusData.isNavModeActive * 100;
-	DEBUG_DATA_BUFFER[2] = fcStatusData.isNavRTHModeActive * 100;
-	DEBUG_DATA_BUFFER[3] = fcStatusData.isNavMissionModeActive * 100;
+	DEBUG_DATA_BUFFER[2] = fcStatusData.isRTHModeActive * 100;
+	DEBUG_DATA_BUFFER[3] = fcStatusData.isMissionModeActive * 100;
 	DEBUG_DATA_BUFFER[4] = fcStatusData.isFailSafeModeActive * 100;
-	DEBUG_DATA_BUFFER[5] = fcStatusData.isNavMissionComplete * 100;
+	DEBUG_DATA_BUFFER[5] = fcStatusData.isMissionComplete * 100;
 	DEBUG_DATA_BUFFER[6] = positionCommandData.targetYVel * 10;
-	sendConfigData(DEBUG_DATA_BUFFER, 7, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 7, CMD_FC_DATA, 0);
 }
 
 extern float expectedGroundSpeed;
@@ -199,21 +183,30 @@ void debugTelemetry() {
 	DEBUG_DATA_BUFFER[2] = positionCommandData.targetXVel * 10;
 	DEBUG_DATA_BUFFER[3] = positionCommandData.targetYVel * 10;
 	DEBUG_DATA_BUFFER[4] = expectedGroundSpeed * 10;
-	sendConfigData(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA);
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
 }
 
 void debufFCStatus() {
-	sprintf(buf, "%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d\n", fcStatusData.isFlying, fcStatusData.isLandingModeActive, fcStatusData.isTakeOffModeActive, isAltCommandMode(),  positionCordinateData.zPosition, positionCordinateData.zVelocity,
-			controlData.throttleControl, fcStatusData.throttlePercent, fcStatusData.altitudeSLHome, rcData.throttleCentered);
+	sprintf(buf, "%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%d\n", fcStatusData.isFlying, fcStatusData.isLandingModeActive, fcStatusData.isTakeOffModeActive, isAltCommandMode(), positionCordinateData.zPosition, positionCordinateData.zVelocity, controlData.throttleControl, fcStatusData.throttlePercent,
+			fcStatusData.altitudeHome, rcData.throttleCentered);
 	logString(buf);
 }
 
 void debugHeading() {
-	DEBUG_DATA_BUFFER[0] = sensorAttitudeData.heading * 10;
-	DEBUG_DATA_BUFFER[1] = positionCordinateData.zPosition * 100;
-	DEBUG_DATA_BUFFER[2] = positionCordinateData.zVelocity * 100;
-	DEBUG_DATA_BUFFER[3] = positionCordinateData.zAcceleration * 1000;
-	sendConfigData(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA);
+	//DEBUG_DATA_BUFFER[0] = sensorAttitudeData.heading * 10;
+	DEBUG_DATA_BUFFER[0] = positionCordinateData.zPosition * 100;
+	DEBUG_DATA_BUFFER[1] = positionCordinateData.zVelocity * 100;
+	DEBUG_DATA_BUFFER[2] = positionCordinateData.zAcceleration * 100;
+	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA, 0);
+}
+
+extern VENTURI_ESTIMATE_DATA venturiEstimateData;
+extern PID altPID;
+extern PID altRatePID;
+void debugAltStr() {
+	sprintf(buf, "%d,%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", rcData.pitchCentered, rcData.rollCentered, sensorAttitudeData.pitch, sensorAttitudeData.roll, sensorAltitudeData.altitudeSLFiltered * 100, venturiEstimateData.venturiBias * 100,
+			positionCordinateData.zPosition * 100, positionCordinateData.zVelocity * 100, altPID.pid * 100, altRatePID.pid * 100, controlData.tiltCompThDelta, controlData.altitudeControl, controlData.altitudeDOBControl, controlData.throttleControl);
+	logString(buf);
 }
 
 float nowMs = 0;
@@ -227,9 +220,9 @@ void debugTask() {
 	//debugBattery();
 	//debugRC();
 	//debugModel();
-	//debugIMU();
+	//debugSensors();
 	//debufFCStatus();
-	//debugALt();
+	debugALt();
 	//debugAltStr();
 	//debugAltGraph();
 	//debugGnssData();
@@ -239,5 +232,6 @@ void debugTask() {
 	//debugNav();
 	//debugNavStates();
 	//debugTelemetry();
-	debugHeading();
+	//debugHeading();
+	//debugAltStr();
 }

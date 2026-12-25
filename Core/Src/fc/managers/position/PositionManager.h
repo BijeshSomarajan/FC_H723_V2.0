@@ -78,8 +78,31 @@
 #define POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY       1.2f
 #define POSITION_MGR_POS_HOLD_BRAKE_MIN_GROUND_SPEED   0.15f
 #define POSITION_MGR_POS_HOLD_SETTLING_TIMEOUT         3.0f   // hard cap
-#define POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX          0.30f
 
+#define POSITION_MGR_POS_HOLD_LATCH_STABLE_TIME_S  0.10f
+#define POSITION_MGR_POS_HOLD_LATCH_LEAD_TIME_S   0.25f  // seconds, tune 0.15-0.4
+#define POSITION_MGR_POS_HOLD_LATCH_ACC_MAX       0.5f   // m/s²
+
+/* DECEL: lower it for a gentler overall stop. Default, also configurable (CALIB_PROP_POS_HOLD_BRAKE_DECEL_ENTRY_ADDR) within MIN..MAX.
+ * A calibration value of zero or less disables the entry: every release then uses the original ramp.
+ * This is a different scale from POS_HOLD_BRAKE_DECEL above (that one is the slow ramp for releases at or below ENTRY_MIN_SPEED). */
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL        4.5f   // m/s2, firmest deceleration (about 20 deg of tilt at 0.171 m/s2 per deg)
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MIN    1.5f   // m/s2
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_DECEL_MAX    8.5f   // m/s2, about the tilt limit, firmer cannot be delivered
+/* JERK (6.5): lower it for a softer initial bite. */
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_JERK         6.5f   // m/s3, build up (full deceleration in about 0.5 s)
+/* TAU (0.65): raise it for a longer, softer finish. */
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_TAU          0.45f   // s, finishing time constant: lower = firmer finish, higher = longer, softer finish
+
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MIN_SPEED    POSITION_MGR_POS_HOLD_BRAKE_MAX_VELOCITY   // m/s, below this the original ramp is used
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_END_SPEED    0.10f  // m/s, the entry ends when the target speed is below this
+#define POSITION_MGR_POS_HOLD_BRAKE_ENTRY_MAX_TIME     10.0f  // s, safety cap, then the target is set to zero
+
+#define POSITION_MGR_POS_HOLD_BRAKE_DECEL_MIN          0.05f
+#define POSITION_MGR_POS_HOLD_BRAKE_DECEL_MAX          1.50f
+
+#define POSITION_MGR_CRUISE_SPEED_MIN                 0.5f   // 1.0f //Note this will be clamped by the Postion PID settings
+#define POSITION_MGR_CRUISE_SPEED_MAX                 20.0f  // 1.0f //Note this will be clamped by the Postion PID settings
 
 typedef enum {
 	POS_HOLD_STATE_IDLE = 0, POS_HOLD_STATE_BRAKING, POS_HOLD_STATE_SETTLING, POS_HOLD_STATE_LOCKED
@@ -88,5 +111,6 @@ typedef enum {
 uint8_t initPositionManager(void);
 void doPositionManagement(void);
 void resetPositionManager(uint8_t hard);
+void setPositionAccelFeedforward(float axEarth, float ayEarth);
 
 #endif /* SRC_FC_MANAGERS_POSITION_POSITIONMANAGER_H_ */
