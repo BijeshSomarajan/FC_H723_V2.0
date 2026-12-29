@@ -41,14 +41,6 @@ uint8_t initMotorManager(void) {
 	return status;
 }
 
-__ATTR_ITCM_TEXT
-void updatePWMValuesOld() {
-	for (uint8_t indx = 0; indx < PWM_CHANNEL_COUNT; indx++) {
-		pwmData.PWM_VALUES[indx] = constrainToRange(pwmData.PWM_VALUES[indx], 0, RC_CHANNEL_DELTA_VALUE);
-		setPWMChannelValue(indx, pwmData.PWM_VALUES[indx] + MOTOR_PWM_PRESET);
-	}
-}
-
 /* Map a single motor's linear thrust demand through the inverse thrust curve.
  * Input and output are both in PWM counts [0, RC_CHANNEL_DELTA_VALUE].
  * demand is the post-mix, post-desaturation motor value. */

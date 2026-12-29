@@ -199,6 +199,35 @@ uint8_t spi6Init(void) {
 	return 1;
 }
 
+/** Restarts the bus after a transfer whose completion never came. The pending callback is dropped. Bounded waits only, so it can run in the read timer interrupt. */
+void spi6AbortTransfer(void) {
+	NVIC_DisableIRQ(BDMA_Channel0_IRQn);
+
+	LL_BDMA_DisableChannel(BDMA, LL_BDMA_CHANNEL_0);
+	LL_BDMA_DisableChannel(BDMA, LL_BDMA_CHANNEL_1);
+	LL_SPI_DisableDMAReq_RX(SPI6);
+	LL_SPI_DisableDMAReq_TX(SPI6);
+	spi6DeSelectAllDevices();
+
+	/* Switching the peripheral off and on empties its FIFOs, the configuration is kept */
+	LL_SPI_SuspendMasterTransfer(SPI6);
+	uint32_t timeout_counter = SPI_ABORT_TIMEOUT_COUNT;
+	while ( LL_SPI_IsActiveMasterTransfer(SPI6) && timeout_counter > 0 ) {
+		timeout_counter--;
+	}
+	LL_SPI_Disable(SPI6);
+	LL_SPI_ClearFlag_SUSP(SPI6);
+	spi6ClearDMAFlags();
+	LL_SPI_Enable(SPI6);
+
+	spi6_async_callback = NULL;
+	spi6_async_len = 0;
+	spi6_async_busy = 0;
+
+	NVIC_ClearPendingIRQ(BDMA_Channel0_IRQn);
+	NVIC_EnableIRQ(BDMA_Channel0_IRQn);
+}
+
 uint8_t spi6ReadRegisterAsync(uint8_t regAddr, uint16_t rxLen, uint8_t device, spi_callback_t callback) {
 	if (spi6_async_busy) {
 		return 0;

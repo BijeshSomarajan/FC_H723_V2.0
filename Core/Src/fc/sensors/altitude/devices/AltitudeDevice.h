@@ -1,7 +1,7 @@
 #ifndef SRC_FC_SENSORS_ALTITUDE_DEVICES_ALTITUDEDEVICE_H_
 #define SRC_FC_SENSORS_ALTITUDE_DEVICES_ALTITUDEDEVICE_H_
 #include <sys/_stdint.h>
-
+#include "tfmini/TFMini.h"
 
 typedef struct _DEVICE_ALTITUDE_DATA DEVICE_ALTITUDE_DATA;
 struct _DEVICE_ALTITUDE_DATA {
@@ -22,11 +22,15 @@ extern DEVICE_ALTITUDE_DATA deviceAltitudeData;
 
 #define BARO_SENSOR_BMP581 1
 #define BARO_SENSOR_BMP390 2
+#define BARO_SENSOR_BMP388 3
 #define BARO_SENSOR_SELECTED BARO_SENSOR_BMP581
 
-#define DEVICE_BARO_READ_FREQUENCY 100
+#define DEVICE_BARO_READ_FREQUENCY 100   // read rate and nominal sensor data rate, used as the filter dt
 #define DEVICE_LIDAR_READ_FREQUENCY 100
 
+#define DEVICE_LIDAR_QUAL_MIN    TFMINI_MIN_QUAL
+#define DEVICE_LIDAR_ALT_MIN     TFMINI_MIN_VALID_DISTANCE
+#define DEVICE_LIDAR_ALT_MAX     TFMINI_MAX_VALID_DISTANCE
 
 uint8_t deviceBaroInit(void);
 uint8_t deviceBaroRead(void);

@@ -225,6 +225,39 @@ void DMA1_Stream6_IRQHandler(void) {
 	}
 }
 
+/** Restarts the bus after a transfer whose completion never came. The pending callback is dropped. Bounded waits only, so it can run in the read timer interrupt. */
+void spi2AbortTransfer(void) {
+	NVIC_DisableIRQ(DMA1_Stream6_IRQn);
+
+	LL_DMA_DisableStream(DMA1, LL_DMA_STREAM_6);
+	LL_DMA_DisableStream(DMA1, LL_DMA_STREAM_7);
+	uint32_t timeout_counter = SPI_ABORT_TIMEOUT_COUNT;
+	while ( (LL_DMA_IsEnabledStream(DMA1, LL_DMA_STREAM_6) || LL_DMA_IsEnabledStream(DMA1, LL_DMA_STREAM_7)) && timeout_counter > 0 ) {
+		timeout_counter--;
+	}
+	LL_SPI_DisableDMAReq_RX(SPI2);
+	LL_SPI_DisableDMAReq_TX(SPI2);
+	spi2DeSelectAllDevices();
+
+	/* Switching the peripheral off and on empties its FIFOs, the configuration is kept */
+	LL_SPI_SuspendMasterTransfer(SPI2);
+	timeout_counter = SPI_ABORT_TIMEOUT_COUNT;
+	while ( LL_SPI_IsActiveMasterTransfer(SPI2) && timeout_counter > 0 ) {
+		timeout_counter--;
+	}
+	LL_SPI_Disable(SPI2);
+	LL_SPI_ClearFlag_SUSP(SPI2);
+	spi2ClearDMAFlags();
+	LL_SPI_Enable(SPI2);
+
+	spi2_async_callback = NULL;
+	spi2_async_len = 0;
+	spi2_async_busy = 0;
+
+	NVIC_ClearPendingIRQ(DMA1_Stream6_IRQn);
+	NVIC_EnableIRQ(DMA1_Stream6_IRQn);
+}
+
 uint8_t spi2ReadRegisterAsync(uint8_t reg, uint16_t rxLen, uint8_t device, spi_callback_t callback) {
 	if (spi2_async_busy) {
 		return 0;

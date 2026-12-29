@@ -9,15 +9,22 @@
 
 #define RM3100_MAG_DEVICE FC_SPI6_DEVICE1
 #define RM3100_MAG_CYCLE_COUNT 200
+// Read calls without the completion of a transfer before it counts as lost and the bus is restarted
+#define RM3100_TX_STUCK_CALLS 5
+/* Continuous measurement update rate (TMRC register): 0x92 = 600 Hz, 0x93 = 300 Hz, 0x94 = 150 Hz, 0x95 = 75 Hz, 0x96 = 37 Hz (power-on default). Keep it at or above the read rate
+ * (DEVICE_MAG_SAMPLE_FREQUENCY), so every read returns a fresh sample. Check the values against the RM3100 datasheet */
+#define RM3100_MAG_UPDATE_RATE_TMRC 0x93
 
 uint8_t rm3100SetCycleCount();
 uint8_t rm3100SetMode(void);
+uint8_t rm3100SetUpdateRate(void);
 uint8_t rm3100Read(void);
 void rm3100ApplyScaling(void);
 
 // Dual-Flag State Machine Pattern
 volatile uint8_t rm3100TxInFlight = 0; // Lockout to prevent overlapping DMA transfers
 volatile uint8_t rm3100DataReady = 0; // Signals to the main state loop that data is safe to unpack
+static uint8_t rm3100TxStuckCount = 0; // Read calls made while the same transfer was still in flight
 
 uint8_t memsMCheckConnection() {
 	uint8_t status = spi6ReadRegister(RM3100_WHO_AM_I_REG, deviceAttitudeData.bufferMagRx, 1, RM3100_MAG_DEVICE);
@@ -33,7 +40,7 @@ uint8_t memsMCheckConnection() {
 void rm3100_reset() {
 	// Write to the CMM register with 0x00 to stop all measurements
 	deviceAttitudeData.bufferMagTx[0] = 0x00;
-	spi6WriteRegister(RM3100_CCX1_REG, deviceAttitudeData.bufferMagTx, 1, RM3100_MAG_DEVICE);
+	spi6WriteRegister(RM3100_CMM_REG, deviceAttitudeData.bufferMagTx, 1, RM3100_MAG_DEVICE);
 }
 
 uint8_t deviceMAGInit() {
@@ -66,6 +73,14 @@ uint8_t deviceMAGInit() {
 		return 0;
 	}
 
+	status = rm3100SetUpdateRate();
+	if (status) {
+		logString("[rm3100,MAG: Set Rate] > Success\n");
+	} else {
+		logString("[rm3100,MAG: Set Rate] > Failed\n");
+		return 0;
+	}
+
 	status = rm3100SetMode();
 	if (status) {
 		logString("[rm3100,MAG: Set Mode] > Success\n");
@@ -75,6 +90,12 @@ uint8_t deviceMAGInit() {
 	}
 
 	return 1;
+}
+
+uint8_t rm3100SetUpdateRate() {
+	// Must be written before the continuous mode is started (rm3100SetMode)
+	deviceAttitudeData.bufferMagTx[0] = RM3100_MAG_UPDATE_RATE_TMRC;
+	return spi6WriteRegister(RM3100_TMRC_REG, deviceAttitudeData.bufferMagTx, 1, RM3100_MAG_DEVICE);
 }
 
 uint8_t rm3100SetMode() {
@@ -114,7 +135,16 @@ uint8_t deviceMagLoadData() {
 
 uint8_t rm3100Read() {
 	// Guard against active transfer or unconsumed data vectors
-	if (rm3100TxInFlight || rm3100DataReady) {
+	if (rm3100TxInFlight) {
+		if (++rm3100TxStuckCount >= RM3100_TX_STUCK_CALLS) {
+			spi6AbortTransfer();      // completion never came (DMA error): restart the bus, the next call reads again
+			rm3100TxStuckCount = 0;
+			rm3100TxInFlight = 0;
+		}
+		return 0;
+	}
+	rm3100TxStuckCount = 0;
+	if (rm3100DataReady) {
 		return 0;
 	}
 
@@ -177,15 +207,21 @@ void deviceMagApplyOrientationForImu(uint16_t orientationAngle) {
 }
 
 void deviceMagApplyOffsetCorrection(void) {
-	// Apply the bias if already set
-	deviceAttitudeData.mx -= deviceAttitudeData.biasMx;
-	deviceAttitudeData.my -= deviceAttitudeData.biasMy;
-	deviceAttitudeData.mz -= deviceAttitudeData.biasMz;
-
-	// Apply the scales for each axis
-	deviceAttitudeData.mx *= deviceAttitudeData.scaleMx;
-	deviceAttitudeData.my *= deviceAttitudeData.scaleMy;
-	deviceAttitudeData.mz *= deviceAttitudeData.scaleMz;
+	// Hard iron: remove the bias
+	float dx = deviceAttitudeData.mx - deviceAttitudeData.biasMx;
+	float dy = deviceAttitudeData.my - deviceAttitudeData.biasMy;
+	float dz = deviceAttitudeData.mz - deviceAttitudeData.biasMz;
+	// Soft iron: m = A * d. An all-zero matrix means "never calibrated", so only the bias is applied.
+	const float (*A)[3] = deviceAttitudeData.softIronM;
+	if (A[0][0] == 0.0f && A[1][1] == 0.0f && A[2][2] == 0.0f) {
+		deviceAttitudeData.mx = dx;
+		deviceAttitudeData.my = dy;
+		deviceAttitudeData.mz = dz;
+		return;
+	}
+	deviceAttitudeData.mx = A[0][0] * dx + A[0][1] * dy + A[0][2] * dz;
+	deviceAttitudeData.my = A[1][0] * dx + A[1][1] * dy + A[1][2] * dz;
+	deviceAttitudeData.mz = A[2][0] * dx + A[2][1] * dy + A[2][2] * dz;
 }
 
 void deviceMagApplyDataScaling(void) {

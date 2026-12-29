@@ -23,9 +23,6 @@
  * Lower Q: Wider notch, better for smeared or broadband noise
  */
 
-// Minimum frequency change (Hz) required before updating notch center frequency
-#define SENSOR_FFT_NTF_CF_DELTA_THRESHOLD       5.0f
-
 /* --- Accelerometer LPF Configuration --- */
 
 // Accelerometer low-pass filter cutoff frequency (Hz)
