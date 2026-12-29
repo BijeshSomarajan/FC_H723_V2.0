@@ -111,11 +111,11 @@ void manageConfigDataPacket() {
 	}
 	fcStatusData.isDebugEnabled = 0;
 	if (dataPacket.cmd == CMD_START_FC_DATA) {
-		sendConfigDataToDektopApp(getCalibrationData(), 0, CMD_ACK_START_FC_DATA, dataPacket.subCmd);
+		sendConfigDataToDesktopApp(getCalibrationData(), 0, CMD_ACK_START_FC_DATA, dataPacket.subCmd);
 		fcStatusData.isDebugEnabled = 1;
 	} else if (dataPacket.cmd == CMD_STOP_FC_DATA) {
 		fcStatusData.isDebugEnabled = 0;
-		sendConfigDataToDektopApp(getCalibrationData(), 0, CMD_ACK_STOP_FC_DATA, dataPacket.subCmd);
+		sendConfigDataToDesktopApp(getCalibrationData(), 0, CMD_ACK_STOP_FC_DATA, dataPacket.subCmd);
 	} else if (dataPacket.cmd == CMD_RC_DATA) {
 		setRCData(dataPacket.data, dataPacket.length);
 		if (wasDebugEnabled) {
@@ -132,7 +132,7 @@ void manageConfigDataPacket() {
 			if (dataPacket.source == CONFIG_SOURCE_MOBILE_APP) {
 				sendConfigDataToMobileApp(getCalibrationData(), CALIB_PROP_MAX_CONFIGURABLE_LENGTH, CMD_ACK_READ_CONFIG, dataPacket.subCmd);
 			} else {
-				sendConfigDataToDektopApp(getCalibrationData(), CALIB_PROP_MAX_CONFIGURABLE_LENGTH, CMD_ACK_READ_CONFIG, dataPacket.subCmd);
+				sendConfigDataToDesktopApp(getCalibrationData(), CALIB_PROP_MAX_CONFIGURABLE_LENGTH, CMD_ACK_READ_CONFIG, dataPacket.subCmd);
 			}
 		} else if (dataPacket.cmd == CMD_SAVE_CONFIG) {
 			if (dataPacket.source == CONFIG_SOURCE_MOBILE_APP) {
@@ -144,7 +144,7 @@ void manageConfigDataPacket() {
 				if (dataPacket.source == CONFIG_SOURCE_MOBILE_APP) {
 					sendConfigDataToMobileApp(getCalibrationData(), CALIB_PROP_MAX_CONFIGURABLE_LENGTH, CMD_ACK_SAVE_CONFIG, dataPacket.subCmd);
 				} else {
-					sendConfigDataToDektopApp(getCalibrationData(), CALIB_PROP_MAX_CONFIGURABLE_LENGTH, CMD_ACK_SAVE_CONFIG, dataPacket.subCmd);
+					sendConfigDataToDesktopApp(getCalibrationData(), CALIB_PROP_MAX_CONFIGURABLE_LENGTH, CMD_ACK_SAVE_CONFIG, dataPacket.subCmd);
 				}
 			}
 		} else if (dataPacket.cmd == CMD_CALIBRATE_IMU_OFFSET) {
@@ -152,21 +152,21 @@ void manageConfigDataPacket() {
 			if (dataPacket.source == CONFIG_SOURCE_MOBILE_APP) {
 				sendConfigDataToMobileApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_IMU_OFFSET, dataPacket.subCmd);
 			} else {
-				sendConfigDataToDektopApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_IMU_OFFSET, dataPacket.subCmd);
+				sendConfigDataToDesktopApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_IMU_OFFSET, dataPacket.subCmd);
 			}
 		} else if (dataPacket.cmd == CMD_CALIBRATE_IMU_MAG) {
 			calculateMagBias();
 			if (dataPacket.source == CONFIG_SOURCE_MOBILE_APP) {
 				sendConfigDataToMobileApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_IMU_MAG, dataPacket.subCmd);
 			} else {
-				sendConfigDataToDektopApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_IMU_MAG, dataPacket.subCmd);
+				sendConfigDataToDesktopApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_IMU_MAG, dataPacket.subCmd);
 			}
 		} else if (dataPacket.cmd == CMD_CALIBRATE_RC) {
 			calibrateRCSensor();
 			if (dataPacket.source == CONFIG_SOURCE_MOBILE_APP) {
 				sendConfigDataToMobileApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_RC, dataPacket.subCmd);
 			} else {
-				sendConfigDataToDektopApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_RC, dataPacket.subCmd);
+				sendConfigDataToDesktopApp(getCalibrationData(), 0, CMD_ACK_CALIBRATE_RC, dataPacket.subCmd);
 			}
 		}
 		//fcStatusData.isConfigMode = 0; //Need a power cycle for safety reasons.

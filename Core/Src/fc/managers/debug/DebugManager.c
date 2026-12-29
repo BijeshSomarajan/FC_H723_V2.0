@@ -51,7 +51,7 @@ void debugGPS() {
 	DEBUG_DATA_BUFFER[2] = fcStatusData.isPositionHomeSet * 1000;
 	DEBUG_DATA_BUFFER[3] = positionCordinateData.xPosition * 1000;
 	DEBUG_DATA_BUFFER[4] = positionCordinateData.yPosition * 1000;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
 }
 
 void debugRC() {
@@ -59,14 +59,14 @@ void debugRC() {
 	DEBUG_DATA_BUFFER[1] = rcData.RC_DELTA_DATA[RC_ORBIT_RADIUS_CHANNEL_INDEX];
 	DEBUG_DATA_BUFFER[2] =  rcData.RC_DELTA_DATA[RC_ORBIT_FACE_CHANNEL_INDEX];
 	DEBUG_DATA_BUFFER[3] = fcStatusData.isOrbitModeActive;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
 }
 
 void debugModel() {
 	DEBUG_DATA_BUFFER[0] = positionCordinateData.xVelocity * 100;
 	DEBUG_DATA_BUFFER[1] = positionCordinateData.yVelocity * 100;
 	DEBUG_DATA_BUFFER[2] = sensorAttitudeData.heading * 10;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA, 0);
 }
 
 void debugPID() {
@@ -82,7 +82,7 @@ void debugPID() {
 	DEBUG_DATA_BUFFER[7] = sensorAttitudeData.yawCtrlRate * 10;
 	DEBUG_DATA_BUFFER[8] = controlData.yawControl * 10;
 
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA, 0);
 }
 
 void debugNoise() {
@@ -95,19 +95,21 @@ void debugNoise() {
 	DEBUG_DATA_BUFFER[5] = sensorAttitudeData.gzDSFiltered * 10;
 	DEBUG_DATA_BUFFER[6] = positionCordinateData.zVelocity * 1000;
 	DEBUG_DATA_BUFFER[7] = fcStatusData.currentThrottle;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA, 0);
 }
 
 void debugSensors() {
-	DEBUG_DATA_BUFFER[0] = sensorAttitudeData.pitch * 10;
-	DEBUG_DATA_BUFFER[1] = sensorAttitudeData.pitchRate * 10;
-	DEBUG_DATA_BUFFER[2] = sensorAttitudeData.roll * 10;
-	DEBUG_DATA_BUFFER[3] = sensorAttitudeData.rollRate * 10;
-	DEBUG_DATA_BUFFER[4] = sensorAttitudeData.heading * 10;
-	DEBUG_DATA_BUFFER[5] = sensorAttitudeData.yawRate * 10;
-	DEBUG_DATA_BUFFER[6] = positionCordinateData.zPosition * 100;
-	DEBUG_DATA_BUFFER[7] = positionCordinateData.zVelocity * 100;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 8, CMD_FC_DATA, 0);
+	const int32_t data[] = {
+		positionCordinateData.zVelocity * 100,
+		positionCordinateData.zPosition * 100,
+		sensorAltitudeData.altitudeSLFiltered * 100,
+		sensorAttitudeData.pitch * 10,
+		sensorAttitudeData.pitchRate * 10,
+		sensorAttitudeData.roll * 10,
+		sensorAttitudeData.rollRate * 10,
+		sensorAttitudeData.heading * 10,
+	};
+	sendConfigDataToDesktopApp(data, sizeof(data) / sizeof(data[0]), CMD_FC_DATA,0);
 }
 
 void debugIMUStr() {
@@ -122,7 +124,7 @@ void debugBattery() {
 	DEBUG_DATA_BUFFER[2] = fcStatusData.batteryAlertState * 10;
 	DEBUG_DATA_BUFFER[3] = batteryData.voltage * 10;
 	DEBUG_DATA_BUFFER[4] = controlData.batteryDepletionGain * 10;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
 }
 
 extern IMU_DATA imuData;
@@ -135,7 +137,7 @@ void debugALt() {
 	DEBUG_DATA_BUFFER[5] = positionCordinateData.zPosition * 100;
 	DEBUG_DATA_BUFFER[6] = positionCordinateData.zVelocity * 100;
 	DEBUG_DATA_BUFFER[7] = fcStatusData.altitudeHoldState * 10;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 9, CMD_FC_DATA, 0);
 }
 
 void debugGnssData() {
@@ -162,7 +164,7 @@ void debugAltGraph() {
 	DEBUG_DATA_BUFFER[1] = deviceAltitudeData.altitudeTerrainQlty * 100;
 	DEBUG_DATA_BUFFER[2] = tfMini.distance * 100;
 	DEBUG_DATA_BUFFER[3] = tfMini.strength;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 4, CMD_FC_DATA, 0);
 }
 
 void debugNavStates() {
@@ -173,7 +175,7 @@ void debugNavStates() {
 	DEBUG_DATA_BUFFER[4] = fcStatusData.isFailSafeModeActive * 100;
 	DEBUG_DATA_BUFFER[5] = fcStatusData.isMissionComplete * 100;
 	DEBUG_DATA_BUFFER[6] = positionCommandData.targetYVel * 10;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 7, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 7, CMD_FC_DATA, 0);
 }
 
 extern float expectedGroundSpeed;
@@ -183,7 +185,7 @@ void debugTelemetry() {
 	DEBUG_DATA_BUFFER[2] = positionCommandData.targetXVel * 10;
 	DEBUG_DATA_BUFFER[3] = positionCommandData.targetYVel * 10;
 	DEBUG_DATA_BUFFER[4] = expectedGroundSpeed * 10;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 5, CMD_FC_DATA, 0);
 }
 
 void debufFCStatus() {
@@ -197,7 +199,7 @@ void debugHeading() {
 	DEBUG_DATA_BUFFER[0] = positionCordinateData.zPosition * 100;
 	DEBUG_DATA_BUFFER[1] = positionCordinateData.zVelocity * 100;
 	DEBUG_DATA_BUFFER[2] = positionCordinateData.zAcceleration * 100;
-	sendConfigDataToDektopApp(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA, 0);
+	sendConfigDataToDesktopApp(DEBUG_DATA_BUFFER, 3, CMD_FC_DATA, 0);
 }
 
 extern VENTURI_ESTIMATE_DATA venturiEstimateData;

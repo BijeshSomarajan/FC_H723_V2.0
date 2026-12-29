@@ -327,6 +327,11 @@ void positionEKFPredict(POSITION_EKF *ekf, float ax, float ay, float az, float d
 
 		float P33 = m30 * F30 + m31 * F31 + m32 * F32 + m33 * F33 + q33;
 
+		// Limit reached: keep the last consistent covariance. Limiting only the diagonal would make P invalid
+		if (P00 > POS_EKF_P_MAX || P11 > POS_EKF_P_MAX || P22 > POS_EKF_P_MAX || P33 > POS_EKF_P_MAX) {
+			continue;
+		}
+
 		/* =========================================================================
 		 * 7. Bound Protection
 		 * ========================================================================= */

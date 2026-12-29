@@ -185,20 +185,21 @@ uint8_t initAttitudeNoiseFilter(float accSampleFrequency, float gyroSampleFreque
 	initFFTContext(&fftContextGyroZ);
 
 	for (int freqIndx = 0; freqIndx < SENSOR_FFT_GYRO_FREQUENCY_N; freqIndx++) {
-		biQuadFilterInit(&noiseFilterFftNtfGyroX[freqIndx], BIQUAD_NOTCH, SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY, gyroSampleFrequency, ADAPTIVE_NOTCH_Q_MIN, SENSOR_FFT_NTF_GYRO_GAIN);
-		biQuadFilterInit(&noiseFilterFftNtfGyroY[freqIndx], BIQUAD_NOTCH, SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY, gyroSampleFrequency, ADAPTIVE_NOTCH_Q_MIN, SENSOR_FFT_NTF_GYRO_GAIN);
-		biQuadFilterInit(&noiseFilterFftNtfGyroZ[freqIndx], BIQUAD_NOTCH, SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY, gyroSampleFrequency, ADAPTIVE_NOTCH_Q_MIN, SENSOR_FFT_NTF_GYRO_GAIN);
+		// A peak filter with 0 dB gain passes the signal unchanged, so there is no delay until the first FFT peak sets the notch
+		biQuadFilterInit(&noiseFilterFftNtfGyroX[freqIndx], BIQUAD_PEAK, SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY, gyroSampleFrequency, ADAPTIVE_NOTCH_Q_MIN, 0.0f);
+		biQuadFilterInit(&noiseFilterFftNtfGyroY[freqIndx], BIQUAD_PEAK, SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY, gyroSampleFrequency, ADAPTIVE_NOTCH_Q_MIN, 0.0f);
+		biQuadFilterInit(&noiseFilterFftNtfGyroZ[freqIndx], BIQUAD_PEAK, SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY, gyroSampleFrequency, ADAPTIVE_NOTCH_Q_MIN, 0.0f);
 
-		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroX[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY);
-		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroY[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY);
-		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroZ[freqIndx], SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY);
+		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroX[freqIndx], SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY);
+		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroY[freqIndx], SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY);
+		biQuadFilterSetCenterFreq(&noiseFilterFftNtfGyroZ[freqIndx], SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY);
 
 		noiseFilterXAdaptive[freqIndx].smoothedQ = ADAPTIVE_NOTCH_Q_MIN;
-		noiseFilterXAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
+		noiseFilterXAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY;
 		noiseFilterYAdaptive[freqIndx].smoothedQ = ADAPTIVE_NOTCH_Q_MIN;
-		noiseFilterYAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
+		noiseFilterYAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY;
 		noiseFilterZAdaptive[freqIndx].smoothedQ = ADAPTIVE_NOTCH_Q_MIN;
-		noiseFilterZAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MIN_CUTOFF_FREQUENCY;
+		noiseFilterZAdaptive[freqIndx].smoothedCF = SENSOR_FFT_NTF_GYRO_MAX_CUTOFF_FREQUENCY;
 	}
 
 #endif

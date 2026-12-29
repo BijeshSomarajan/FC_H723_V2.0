@@ -23,7 +23,7 @@ extern DEVICE_ALTITUDE_DATA deviceAltitudeData;
 #define BARO_SENSOR_BMP581 1
 #define BARO_SENSOR_BMP390 2
 #define BARO_SENSOR_BMP388 3
-#define BARO_SENSOR_SELECTED BARO_SENSOR_BMP388
+#define BARO_SENSOR_SELECTED BARO_SENSOR_BMP581
 
 #define DEVICE_BARO_READ_FREQUENCY 100   // read rate and nominal sensor data rate, used as the filter dt
 #define DEVICE_LIDAR_READ_FREQUENCY 100

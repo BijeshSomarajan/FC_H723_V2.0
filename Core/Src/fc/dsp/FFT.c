@@ -346,7 +346,7 @@ uint8_t processFFT(FFTContext *ctx, uint16_t processingBudget) {
 			} else {
 				float m = fftScaleFull * raw;
 				ctx->fftMagnitudes[bin] = m;
-				if (m > ctx->magPeak) {
+				if (bin >= fftNoiseFloorStartBin && m > ctx->magPeak && m > ctx->fftMagnitudes[bin - 1]) {
 					ctx->magPeak = m;
 					ctx->magPeakBin = bin;
 				}
@@ -382,7 +382,7 @@ uint8_t processFFT(FFTContext *ctx, uint16_t processingBudget) {
 
 #if FFT_CALCULATE_HARMONIC_FREQUENCIES == 1
 			for (int h = 2; h <= FFT_TOP_FREQ_N; ++h) {
-				int hb = h * peakBin;
+				int hb = (h * peakBin > FFT_HALF_N - 3) ? (FFT_HALF_N - 3) : h * peakBin;
 				if (hb <= FFT_HALF_N) {
 					ctx->topFreq[h - 1] = ctx->topFreq[0] * h;
 					ctx->topMagn[h - 1] = ctx->fftMagnitudes[hb];
