@@ -511,7 +511,17 @@
  * This is a per-baro-update smoothing coefficient, not a time constant by
  * itself. The effective response depends on the baro update rate.
  */
-#define POS_ESTIMATOR_DYNAMIC_Z_BARO_RP_ALPHA          0.20f
+#define POS_ESTIMATOR_DYNAMIC_Z_BARO_RP_ALPHA          0.36f
+
+/* Scale on the baro variance at the moment of fusion.
+ *
+ * The baro tuning (RP_BASE, RP_GAIN) was done while every BMP581 sample was
+ * fused twice (200 Hz reads of a 100 Hz sensor). Each sample is now fused once.
+ * One update with R/2 carries the same information as two updates with R, so
+ * 0.5 keeps the tuned altitude behaviour. RP_ALPHA above follows the same rule:
+ * 0.36 = 1 - (1 - 0.20)^2. Set this to 1.0 only together with a new tuning.
+ */
+#define POS_ESTIMATOR_Z_BARO_RP_FUSION_SCALE           0.5f
 
 /* Numerical guards. Do not tune. */
 #define POS_ESTIMATOR_DYNAMIC_Z_BARO_RP_EPS            0.000001f

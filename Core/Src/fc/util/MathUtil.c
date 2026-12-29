@@ -11,15 +11,9 @@
  * Notes:
  * - Functions return values within the mathematically defined ranges unless
  *   the input is clamped explicitly (e.g., acos/asin approximations clamp to [-1,1]).
- * - fastSqrtf / fastInvSqrtf use bit-level tricks; they are fast but less
- *   precise than standard library sqrtf. Use only where acceptable.
+ * - fastSqrtf / fastInvSqrtf use the square root of the FPU: exact, and as fast
+ *   as the bit-level approximation they replaced.
  */
-
-/* --- Internal fast sqrt struct --- */
-union FAST_SQRT_DATA {
-	float f;
-	uint32_t i;
-};
 
 /* --- Polynomial Coefficients ---
  * Coefficients used by the approximation polynomials below. These are tuned
@@ -203,7 +197,7 @@ float asinApprox(float x) {
 }
 
 /* asin approximation using fast sqrt
- * - Faster but less precise than asinApprox. Use when performance is critical.
+ * - Same result as asinApprox now that fastSqrtf uses the FPU square root.
  */
 
 float asinApproxFast(float x) {
@@ -224,11 +218,8 @@ float asinApproxFast(float x) {
  ============================================================ */
 
 /* fastInvSqrtf
- * - Fast inverse square root approximation (Quake III style) adapted for
- *   single-precision floats.
+ * - Inverse square root with the FPU instructions (VSQRT.F32 and VDIV.F32).
  * - Input: val > 0. Returns 1/sqrt(val). For non-positive inputs returns 0.
- * - Accuracy: one Newton-style iteration applied; good for control loops but
- *   not as accurate as 1.0f / sqrtf(val).
  */
 __ATTR_ITCM_TEXT
 float fastInvSqrtf(float val) {
@@ -236,26 +227,19 @@ float fastInvSqrtf(float val) {
 		return 0.0f;
 	}
 
-	float xhalf = 0.5f * val;
-
-	union FAST_SQRT_DATA conv;
-	conv.f = val;
-	conv.i = 0x5f3759df - (conv.i >> 1);
-
-	conv.f = conv.f * (1.5f - xhalf * conv.f * conv.f);
-	return conv.f;
+	return 1.0f / sqrtf(val);
 }
 
 /* fastSqrtf
- * - Fast square root implemented via fastInvSqrtf: sqrt(x) ~= x * invSqrt(x).
- * - Input: x >= 0. Returns approximate sqrt(x), 0 for non-positive inputs.
+ * - Square root with the FPU instruction (VSQRT.F32).
+ * - Input: x >= 0. Returns sqrt(x), 0 for non-positive inputs.
  */
 __ATTR_ITCM_TEXT
 float fastSqrtf(float x) {
 	if (x <= 0.0f) {
 		return 0.0f;
 	}
-	return x * fastInvSqrtf(x);
+	return sqrtf(x);
 }
 
 /* ============================================================

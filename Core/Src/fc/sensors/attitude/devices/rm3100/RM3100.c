@@ -9,6 +9,8 @@
 
 #define RM3100_MAG_DEVICE FC_SPI6_DEVICE1
 #define RM3100_MAG_CYCLE_COUNT 200
+// Read calls without the completion of a transfer before it counts as lost and the bus is restarted
+#define RM3100_TX_STUCK_CALLS 5
 /* Continuous measurement update rate (TMRC register): 0x92 = 600 Hz, 0x93 = 300 Hz, 0x94 = 150 Hz, 0x95 = 75 Hz, 0x96 = 37 Hz (power-on default). Keep it at or above the read rate
  * (DEVICE_MAG_SAMPLE_FREQUENCY), so every read returns a fresh sample. Check the values against the RM3100 datasheet */
 #define RM3100_MAG_UPDATE_RATE_TMRC 0x93
@@ -22,6 +24,7 @@ void rm3100ApplyScaling(void);
 // Dual-Flag State Machine Pattern
 volatile uint8_t rm3100TxInFlight = 0; // Lockout to prevent overlapping DMA transfers
 volatile uint8_t rm3100DataReady = 0; // Signals to the main state loop that data is safe to unpack
+static uint8_t rm3100TxStuckCount = 0; // Read calls made while the same transfer was still in flight
 
 uint8_t memsMCheckConnection() {
 	uint8_t status = spi6ReadRegister(RM3100_WHO_AM_I_REG, deviceAttitudeData.bufferMagRx, 1, RM3100_MAG_DEVICE);
@@ -132,7 +135,16 @@ uint8_t deviceMagLoadData() {
 
 uint8_t rm3100Read() {
 	// Guard against active transfer or unconsumed data vectors
-	if (rm3100TxInFlight || rm3100DataReady) {
+	if (rm3100TxInFlight) {
+		if (++rm3100TxStuckCount >= RM3100_TX_STUCK_CALLS) {
+			spi6AbortTransfer();      // completion never came (DMA error): restart the bus, the next call reads again
+			rm3100TxStuckCount = 0;
+			rm3100TxInFlight = 0;
+		}
+		return 0;
+	}
+	rm3100TxStuckCount = 0;
+	if (rm3100DataReady) {
 		return 0;
 	}
 

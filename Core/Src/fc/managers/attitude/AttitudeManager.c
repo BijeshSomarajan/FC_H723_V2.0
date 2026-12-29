@@ -124,8 +124,8 @@ void doAttitudeAngleControl(float dt) {
 		//Nav mode: no position correction before lift-off, the hold must not tilt the aircraft on the ground. Cruise is untouched, there the stick is the only horizontal command
 		float posPitchCmd = fcStatusData.isFlying ? positionCommandData.pitchCommand : 0.0f;
 		float posRollCmd = fcStatusData.isFlying ? positionCommandData.rollCommand : 0.0f;
-		//Cruise mode translates the stick movements to velocity commands
-		if (isCruiseModeActive()) {
+		//Cruise mode translates the stick movements to velocity commands. Without reliable GNSS there is no velocity control, so the sticks command the angle as in the other modes
+		if (isCruiseModeActive() && isNavDataReliable()) {
 			expectedPitch = -positionCommandData.pitchCommand;
 			expectedRoll = positionCommandData.rollCommand;
 		} else {

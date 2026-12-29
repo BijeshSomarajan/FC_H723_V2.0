@@ -318,17 +318,6 @@ void publishToAttitude(const MagCalResult *r) {
 	}
 }
 
-/* Restore a saved calibration (e.g. from flash after CRC/finite checks). */
-void magCalSet(const float b[3], const float A[3][3]) {
-	for (int i = 0; i < 3; i++) {
-		magCalResult.b[i] = b[i];
-		for (int j = 0; j < 3; j++) {
-			magCalResult.A[i][j] = A[i][j];
-		}
-	}
-	publishToAttitude(&magCalResult);
-}
-
 /*
  * Returns true and updates magCalResult / deviceAttitudeData bias/scale only on success.
  * On failure nothing is modified.

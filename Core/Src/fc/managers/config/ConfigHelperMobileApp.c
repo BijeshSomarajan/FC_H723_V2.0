@@ -1,6 +1,5 @@
 #include "ConfigHelperMobileApp.h"
 
-#include <stdio.h>
 #include <sys/_stdint.h>
 #include "../../logger/Logger.h"
 #include "../../sensors/rc/devices/crsf/CRSFFcConfig.h"
@@ -295,20 +294,6 @@ static int32_t readInt32BE(const uint8_t *p) {
 	return (int32_t) v;
 }
 
-static void debugConfigPacket(const ConfigDataPacket *pkt) {
-	char buf[160];
-	int n = snprintf(buf, sizeof(buf), "CFG src=%u cmd=0x%02X sub=%u n=%u :", (unsigned) pkt->source, (unsigned) pkt->cmd, (unsigned) pkt->subCmd, (unsigned) pkt->length);
-
-	for (uint8_t i = 0; i < pkt->length && n > 0 && n < (int) sizeof(buf); i++) {
-		n += snprintf(&buf[n], sizeof(buf) - n, "%s%ld", (i == 0) ? " " : ",", (long) pkt->data[i]);
-	}
-	if (n < (int) sizeof(buf) - 1) {
-		buf[n++] = '\n';
-		buf[n] = '\0';
-	}
-	logString(buf);
-}
-
 ConfigDataPacket deSeralizeMblAppData(const uint8_t *payload) {
 	ConfigDataPacket configDataPacket;
 	uint8_t configCommand = payload[3];
@@ -341,7 +326,6 @@ ConfigDataPacket deSeralizeMblAppData(const uint8_t *payload) {
 void _fcMblAppConfigCallback(const uint8_t *payload) {
 	// payload[0..2] = destination, origin, sequence , command , subcommand
 	ConfigDataPacket configDataPacket = deSeralizeMblAppData(payload);
-	debugConfigPacket(&configDataPacket);
 	addConfigDataPacket(configDataPacket);
 }
 

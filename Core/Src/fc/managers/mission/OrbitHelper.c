@@ -4,7 +4,6 @@
 #include <sys/_stdint.h>
 
 #include "../../control/position/PositionControl.h"
-#include "../../logger/Logger.h"
 #include "../../memory/Memory.h"
 #include "../../sensors/attitude/AttitudeSensor.h"
 #include "../../status/FCStatus.h"
@@ -47,15 +46,7 @@ static float orbitVxCmd = 0.0f, orbitVyCmd = 0.0f;       // own velocity command
 
 /* ---------------------------------------------------------------- helpers */
 
-static uint8_t orbitReject(uint8_t code) {
-	logPrintf("[Orbit] rejected:%u\n", (unsigned) code);
-	return 0;
-}
-
 static void orbitSetPhase(ORBIT_PHASE phase) {
-	if (phase != orbitPhase) {
-		logPrintf("[Orbit] phase:%u->%u\n", (unsigned) orbitPhase, (unsigned) phase);
-	}
 	orbitPhase = phase;
 	orbitStableTime = 0.0f;
 }
@@ -102,7 +93,6 @@ static void orbitFinish(void) {
 	cancelHeadingCommand();
 	orbitSetPhase(ORBIT_PHASE_IDLE);
 	orbitComplete = 1;
-	logString("[Orbit] complete\n");
 }
 
 static void orbitBeginRestore(void) {
@@ -225,7 +215,6 @@ static void runSequence(float dt) {
 		} else if (orbitEntryTime > orbitEntryLimit) {
 			// The drone did not reach the entry point in time: abort rather than start the circle with an offset.
 			// The caller sees active = 0 and complete = 0 and brings the drone to a controlled stop
-			logString("[Orbit] entry timeout, aborting\n");
 			cancelOrbit();
 		}
 		break;
@@ -269,37 +258,27 @@ static void runSequence(float dt) {
 
 /* ---------------------------------------------------------------- public interface */
 
-void initOrbitHelper(void) {
-	orbitPhase = ORBIT_PHASE_IDLE;
-	orbitComplete = 0;
-	orbitPrevValid = 0;
-	orbitSwept = 0.0f;
-	orbitStableTime = 0.0f;
-	orbitVxCmd = 0.0f;
-	orbitVyCmd = 0.0f;
-}
-
 uint8_t startOrbit(const ORBIT_PARAMS *p) {
 	if (p == 0) {
-		return orbitReject(9);
+		return 0;
 	}
 	if (orbitPhase != ORBIT_PHASE_IDLE) {
-		return orbitReject(7);                // already running
+		return 0;                             // already running
 	}
 	if (!fcStatusData.isFlying || !isNavDataReliable()) {
-		return orbitReject(8);
+		return 0;
 	}
 	if (!(p->radius >= ORBIT_MIN_RADIUS && p->radius <= ORBIT_MAX_RADIUS)) {
-		return orbitReject(1);
+		return 0;
 	}
 	if (!(p->speed >= ORBIT_SPEED_MIN && p->speed <= ORBIT_SPEED_MAX)) {
-		return orbitReject(2);
+		return 0;
 	}
 	if (p->iterations < 1 || p->iterations > ORBIT_MAX_ITERATIONS) {
-		return orbitReject(3);
+		return 0;
 	}
 	if ((float) p->iterations * 2.0f * (float) M_PI * p->radius > ORBIT_MAX_ARC) {
-		return orbitReject(5);
+		return 0;
 	}
 
 	float x0 = positionCordinateData.xPosition;
@@ -333,7 +312,6 @@ uint8_t startOrbit(const ORBIT_PARAMS *p) {
 	float latLimited = fastSqrtf(ORBIT_LAT_ACC * p->radius);
 	float yawLimited = ORBIT_YAW_FRACTION * convertDegToRadF(HEADING_COMMAND_ROTATION_RATE) * p->radius;
 	orbitOrbitSpeed = fminf(p->speed, fminf(latLimited, yawLimited));
-	logPrintf("[Orbit] R:%.1f requested:%.2f orbit:%.2f iter:%u face:%s dir:%s\n", p->radius, p->speed, orbitOrbitSpeed, (unsigned) p->iterations, p->faceOut ? "out" : "in", p->ccw ? "ccw" : "cw");
 
 	orbitComplete = 0;
 	orbitSwept = 0.0f;
@@ -369,7 +347,6 @@ uint8_t cancelOrbit(void) {
 	if (wasRunning) {
 		cancelHeadingCommand();
 		fcStatusData.headingRef = sensorAttitudeData.heading;   // keep the heading the nose has now: the slewed reference is ahead of it
-		logString("[Orbit] cancelled\n");
 	}
 	orbitPhase = ORBIT_PHASE_IDLE;
 	orbitComplete = 0;
@@ -378,6 +355,3 @@ uint8_t cancelOrbit(void) {
 	return wasRunning;
 }
 
-uint8_t getOrbitPhase(void) {
-	return (uint8_t) orbitPhase;
-}

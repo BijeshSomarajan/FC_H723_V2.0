@@ -6,6 +6,6 @@
 #include "ConfigHelperCommon.h"
 
 uint8_t initConfigHelper(void);
-void sendConfigDataToDektopApp(int32_t *data, int32_t length, int32_t cmd, int32_t subCmd);
+void sendConfigDataToDesktopApp(int32_t *data, int32_t length, int32_t cmd, int32_t subCmd);
 void mergeConfigDataFromDesktopApp(int32_t *data, ConfigDataPacket *pkt) ;
 #endif

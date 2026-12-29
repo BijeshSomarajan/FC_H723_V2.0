@@ -21,6 +21,7 @@ static float rcStickRollGain = 0;
 static float rcStickYawGain = 0;
 static float rcStickThrottleGain = 0;
 static float tOffLandingDt = 0;
+static uint8_t tOffLandingFlownWhilePressed = 0;   // the aircraft was flying during the current press of the takeoff / landing switch
 
 void resetFCStatus();
 void determineFCState(float dt);
@@ -92,10 +93,38 @@ void rcCheckHealth(float dt) {
 	}
 }
 
+/**
+ * Link lost: the last stick values are stale, so treat every stick as centred. The aircraft levels and holds its altitude,
+ * and the failsafe (which waits for centred sticks) can start. Only the sticks are touched: the mode switches keep their
+ * last state, so the failsafe still sees that the nav mode was on. The next valid frame reloads everything.
+ */
+static void centerSticksOnRCLoss() {
+	rcData.RC_DELTA_DATA[RC_PITCH_CHANNEL_INDEX] = 0;
+	rcData.RC_DELTA_DATA[RC_ROLL_CHANNEL_INDEX] = 0;
+	rcData.RC_DELTA_DATA[RC_YAW_CHANNEL_INDEX] = 0;
+	rcData.RC_EFFECTIVE_DATA[RC_PITCH_CHANNEL_INDEX] = 0;
+	rcData.RC_EFFECTIVE_DATA[RC_ROLL_CHANNEL_INDEX] = 0;
+	rcData.RC_EFFECTIVE_DATA[RC_YAW_CHANNEL_INDEX] = 0;
+	rcData.pitchCentered = 1;
+	rcData.rollCentered = 1;
+	rcData.yawCentered = 1;
+
+	// On the ground a lowered throttle stick keeps winding the throttle down, a raised one must not spool the motors up to lift-off
+	if (fcStatusData.isFlying || rcData.RC_DELTA_DATA[RC_TH_CHANNEL_INDEX] > 0) {
+		rcData.RC_DELTA_DATA[RC_TH_CHANNEL_INDEX] = 0;
+		rcData.RC_EFFECTIVE_DATA[RC_TH_CHANNEL_INDEX] = 0;
+		rcData.throttleCentered = 1;
+	}
+}
+
 void rcTask() {
 	float dt = getDeltaTime(RC_TASK_TIMER_CHANNEL);
+	uint8_t wasRCHealthy = fcStatusData.isRCHealthy;
 	rcCheckActive(dt);
 	rcCheckHealth(dt);
+	if (wasRCHealthy && !fcStatusData.isRCHealthy) {
+		centerSticksOnRCLoss();
+	}
 }
 
 /* ------------------------------------------------------------------------ */
@@ -215,8 +244,12 @@ uint8_t canArmModel() {
 /* ------------------------------------------------------------------------ */
 
 /** Updates the takeoff / landing mode flags. */
-/** Updates the takeoff / landing mode flags. */
 static void updateTakeOffLandingModes(float dt) {
+	if (!checkTOffLandingActivation()) {
+		tOffLandingFlownWhilePressed = 0;
+	} else if (fcStatusData.isFlying) {
+		tOffLandingFlownWhilePressed = 1;
+	}
 	if (!rcData.throttleCentered) {
 		tOffLandingDt = 0;
 		fcStatusData.isLandingModeActive = 0;
@@ -224,7 +257,8 @@ static void updateTakeOffLandingModes(float dt) {
 	} else {
 		if (checkTOffLandingActivation()) {
 			tOffLandingDt += dt;
-			if (!fcStatusData.isFlying && tOffLandingDt > TAKE_OFF_MODE_PRESS_PERIOD) {
+			// A press that landed the aircraft must not start a takeoff: the switch has to be released first
+			if (!fcStatusData.isFlying && !tOffLandingFlownWhilePressed && tOffLandingDt > TAKE_OFF_MODE_PRESS_PERIOD) {
 				fcStatusData.isLandingModeActive = 0;
 				fcStatusData.isTakeOffModeActive = 1;
 			} else if (fcStatusData.isFlying && tOffLandingDt > LANDING_MODE_PRESS_PERIOD && tOffLandingDt < TAKE_OFF_MODE_PRESS_PERIOD) {

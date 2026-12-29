@@ -14,6 +14,11 @@ UART7
 PE7   ------> UART7_RX
 PE8   ------> UART7_TX
 
+UART8
+-----
+PE0   ------> UART8_RX
+PE1   ------> UART8_TX
+
 SPI2
 ----
 PB10  ------> SPI2_SCK
@@ -25,7 +30,7 @@ SPI4
 ----
 PE12  ------> SPI4_SCK
 PE13  ------> SPI4_MISO
-PB14  ------> SPI4_MOSI
+PE14  ------> SPI4_MOSI
 PE15  ------> SPI4_CS
 
 SPI6
@@ -53,7 +58,7 @@ Timer1
 PA11 ------> TIM1_CH4
 PA10 ------> TIM1_CH3
 PA9  ------> TIM1_CH2
-PE6  ------> TIM1_CH1
+PE9  ------> TIM1_CH1
 
 Indicator
 --------

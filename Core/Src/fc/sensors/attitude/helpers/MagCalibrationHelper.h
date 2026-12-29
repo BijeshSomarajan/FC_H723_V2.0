@@ -52,6 +52,5 @@ uint8_t doMagCalibration(void);
 void magCalApply(const float raw[3], float out[3]);
 
 /* Restore a calibration saved earlier (b: 3 floats, A: 9 floats row-major). */
-void magCalSet(const float b[3], const float A[3][3]);
 
 #endif /* SRC_FC_SENSORS_ATTITUDE_HELPERS_MAGCALIBRATIONHELPER_H_ */

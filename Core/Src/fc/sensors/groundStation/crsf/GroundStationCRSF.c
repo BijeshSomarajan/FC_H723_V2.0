@@ -9,6 +9,11 @@
 
 MissionData missionData;
 MissionCallback missionCallBackFun;
+static uint32_t missionReceivedMask = 0;     // one bit per waypoint index received since the last clear
+
+#if NAV_MAX_WAYPOINTS > 32
+#error "missionReceivedMask holds 32 waypoints"
+#endif
 
 void _crsfMissionCallBack(uint8_t missionCommand) {
 	switch (missionCommand) {
@@ -44,7 +49,11 @@ void _crsfMissionWPCallBack(uint8_t wpCommand, CRSFMissionWP wp) {
 			clearMissionData();
 			missionData.status = MISSION_STATUS_OPEN;
 		}
-		missionData.waypointCount++;
+		// Count by index: a repeated packet does not add a waypoint, a missing one leaves a gap that isMissionDataComplete() finds
+		missionReceivedMask |= (1UL << wp.waypointIndex);
+		if (wp.waypointIndex >= missionData.waypointCount) {
+			missionData.waypointCount = wp.waypointIndex + 1;
+		}
 		MissionWPData *missionWPData = &missionData.waypoints[wp.waypointIndex];
 		missionWPData->latitude = (double) wp.latitude * 1e-7;
 		missionWPData->longitude = (double) wp.longitude * 1e-7;
@@ -53,13 +62,13 @@ void _crsfMissionWPCallBack(uint8_t wpCommand, CRSFMissionWP wp) {
 		missionWPData->status = MISSION_STATUS_OPEN;
 		missionWPData->operationCount = 0;
 		missionWPData->currentOperationIndex = 0;
-		logPrintf("[wp]Indx:%d, vel:%f, courseLock:%d\n",wp.waypointIndex , missionWPData->velocity ,missionWPData->courseLock);
 		for (uint8_t i = 0; i < NAV_MAX_OPERATIONS; i++) {
 			if (wp.operations[i].operation != 0) {
-				missionWPData->operations[i].operation = wp.operations[i].operation;
-				missionWPData->operations[i].value = (float) wp.operations[i].value * 1e-1;
-				missionWPData->operations[i].status = MISSION_STATUS_OPEN;
-				logPrintf("[Op]Indx:%d, Op:%d, value:%f\n",missionWPData->operationCount , missionWPData->operations[i].operation ,missionWPData->operations[i].value);
+				// Stored without gaps, the mission runs the first operationCount entries
+				MissionOperationData *operation = &missionWPData->operations[missionWPData->operationCount];
+				operation->operation = wp.operations[i].operation;
+				operation->value = (float) wp.operations[i].value * 1e-1;
+				operation->status = MISSION_STATUS_OPEN;
 				missionWPData->operationCount++;
 			}
 		}
@@ -70,13 +79,18 @@ void _crsfMissionWPCallBack(uint8_t wpCommand, CRSFMissionWP wp) {
 	}
 }
 
-void setMissionWPData(MissionWPData missionWPData) {
-	missionData.waypoints[missionData.waypointCount] = missionWPData;
-	missionData.status = MISSION_STATUS_OPEN;
-	missionData.waypointCount++;
+/** Returns 1 if every waypoint from 0 to the last one received is present. */
+uint8_t isMissionDataComplete(void) {
+	uint8_t n = missionData.waypointCount;
+	if (n == 0 || n > NAV_MAX_WAYPOINTS) {
+		return 0;
+	}
+	uint32_t expectedMask = 0xFFFFFFFFUL >> (32 - n);
+	return missionReceivedMask == expectedMask;
 }
 
 void clearMissionData(void) {
+	missionReceivedMask = 0;
 	missionData.waypointCount = 0;
 	missionData.currentWaypointIndex = 0;
 	missionData.status = MISSION_STATUS_INVALID;

@@ -170,7 +170,7 @@ void sendConfigDataPacketInternal(ConfigDataPacket dataPacket) {
 	uart5WriteDMA(configProtocolOutBuffer, bufferSize + 1);
 }
 
-void sendConfigDataToDektopApp(int32_t *data, int32_t length, int32_t cmd, int32_t subCmd) {
+void sendConfigDataToDesktopApp(int32_t *data, int32_t length, int32_t cmd, int32_t subCmd) {
 	if (length <= CALIB_PROP_MAX_CONFIGURABLE_LENGTH) {
 		ConfigDataPacket dataPacket;
 		dataPacket.cmd = cmd;

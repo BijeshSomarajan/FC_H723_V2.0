@@ -31,40 +31,16 @@ float get10XScaledCalibrationValue(uint8_t calidationIndex) {
 	return ((float) CALIB_DATA[calidationIndex]) / CONFIG_SCALE_10;
 }
 
-void set10XScaledCalibrationValue(uint8_t calidationIndex, float value) {
-	CALIB_DATA[calidationIndex] = (int32_t) (value * CONFIG_SCALE_10);
-}
-
 float get100XScaledCalibrationValue(uint8_t calidationIndex) {
 	return ((float) CALIB_DATA[calidationIndex]) / CONFIG_SCALE_100;
-}
-
-void set100XScaledCalibrationValue(uint8_t calidationIndex, float value) {
-	CALIB_DATA[calidationIndex] = (int32_t) (value * CONFIG_SCALE_100);
 }
 
 float get1KXScaledCalibrationValue(uint8_t calidationIndex) {
 	return ((float) CALIB_DATA[calidationIndex]) / CONFIG_SCALE_1K;
 }
 
-void set1KXScaledCalibrationValue(uint8_t calidationIndex, float value) {
-	CALIB_DATA[calidationIndex] = (int32_t) (value * CONFIG_SCALE_1K);
-}
-
 int32_t get1KXScalableCalibrationValue(float value) {
 	return value * CONFIG_SCALE_1K;
-}
-
-void set10KXScaledCalibrationValue(uint8_t calidationIndex, float value) {
-	CALIB_DATA[calidationIndex] = (int32_t) (value * CONFIG_SCALE_10K);
-}
-
-float get10KXScaledCalibrationValue(uint8_t calidationIndex) {
-	return ((float) CALIB_DATA[calidationIndex]) / CONFIG_SCALE_10K;
-}
-
-void set100KXScaledCalibrationValue(uint8_t calidationIndex, float value) {
-	CALIB_DATA[calidationIndex] = (int32_t) (value * CONFIG_SCALE_100K);
 }
 
 float get100KXScaledCalibrationValue(uint8_t calidationIndex) {

@@ -311,7 +311,7 @@ void updateZPositionSL(float offset, float zPos, float dt) {
 
 	float baroMeas = offset + zPos - venturiBias;
 	float dynamicRPSL = getEstimatedZRPSL(&positionEkf, baroMeas, motionScale);
-	positionEKFMeasurementUpdate(&positionEkf, POS_EKF_Z_AXIS, baroMeas, dynamicRPSL, H_BARO_WITH_BIAS);
+	positionEKFMeasurementUpdate(&positionEkf, POS_EKF_Z_AXIS, baroMeas, dynamicRPSL * POS_ESTIMATOR_Z_BARO_RP_FUSION_SCALE, H_BARO_WITH_BIAS);
 }
 
 __ATTR_ITCM_TEXT

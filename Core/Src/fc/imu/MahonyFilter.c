@@ -38,7 +38,7 @@ void imuFilterUpdateAngles(void) {
 	if (r20 < -1.0f) {
 		r20 = -1.0f;
 	}
-	imuData.pitch = convertRadToDegF(asinApproxFast(r20));
+	imuData.pitch = convertRadToDegF(asinApprox(r20));
 	// Yaw: -atan2(R10, R00)
 	imuData.yaw = convertRadToDegF(-atan2Approx(imuData.rMatrix[1][0], imuData.rMatrix[0][0]));
 }

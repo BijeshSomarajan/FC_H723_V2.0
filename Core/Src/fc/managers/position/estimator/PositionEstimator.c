@@ -150,23 +150,6 @@ void positionEKFReset(POSITION_EKF *ekf, uint8_t axis, uint8_t keepBias) {
 }
 
 __ATTR_ITCM_TEXT
-void positionEKFInvalidate(POSITION_EKF *ekf, uint8_t axis) {
-	if (axis <= POS_EKF_Z_AXIS) {
-		int i = axis * POS_EKF_AXIS_DIM;
-		ekf->axisInitialized[axis] = 0;
-		ekf->rejectCount[axis] = 0;
-
-		/* History describes the pre-reset trajectory — invalidate for XY resets */
-		if (axis != POS_EKF_Z_AXIS) {
-			ekf->historyCount = 0;
-			ekf->historyDtAcc = 0.0f;
-		}
-
-		ekf->x[i + POS_EKF_STATE_V] = 0.0f;
-	}
-}
-
-__ATTR_ITCM_TEXT
 void calculateDynamicProcessNoise(const POSITION_EKF *ekf, int axis, float ax, float ay, float az, float *out_q00, float *out_q11, float *out_q22, float *out_q33) {
 	const int i = axis * POS_EKF_AXIS_DIM;
 	const float base_q00 = ekf->Q[i + POS_EKF_STATE_P][i + POS_EKF_STATE_P];
@@ -343,6 +326,11 @@ void positionEKFPredict(POSITION_EKF *ekf, float ax, float ay, float az, float d
 		float P23 = m20 * F30 + m21 * F31 + m22 * F32 + m23 * F33;
 
 		float P33 = m30 * F30 + m31 * F31 + m32 * F32 + m33 * F33 + q33;
+
+		// Limit reached: keep the last consistent covariance. Limiting only the diagonal would make P invalid
+		if (P00 > POS_EKF_P_MAX || P11 > POS_EKF_P_MAX || P22 > POS_EKF_P_MAX || P33 > POS_EKF_P_MAX) {
+			continue;
+		}
 
 		/* =========================================================================
 		 * 7. Bound Protection
