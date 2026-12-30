@@ -62,4 +62,9 @@ uint8_t isAltCommandSkipped(void);
 void setTargetAltForAltChangeCommand(float alt);
 float getTargetAltForAltChangeCommand(void);
 
+/* Takeoff height above the ground (m). Every takeoff source sets it just before isTakeOffModeActive:
+ * the GCS its own height, the radio 0. 0 = use the configured lift-off altitude. */
+void setTargetAltForTakeOffCommand(float alt);
+float getTargetAltForTakeOffCommand(void);
+
 #endif /* ALT_COMMAND_HELPER_H */

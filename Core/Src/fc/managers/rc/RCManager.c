@@ -9,6 +9,7 @@
 #include "../../timers/DeltaTimer.h"
 #include "../../util/MathUtil.h"
 #include "../../FCConfig.h"
+#include "../altitude/helpers/AltitudeCommandHelper.h"
 
 RC_DATA rcData;
 
@@ -260,6 +261,7 @@ static void updateTakeOffLandingModes(float dt) {
 			// A press that landed the aircraft must not start a takeoff: the switch has to be released first
 			if (!fcStatusData.isFlying && !tOffLandingFlownWhilePressed && tOffLandingDt > TAKE_OFF_MODE_PRESS_PERIOD) {
 				fcStatusData.isLandingModeActive = 0;
+				setTargetAltForTakeOffCommand(0.0f);   // radio takeoff: the configured lift-off altitude
 				fcStatusData.isTakeOffModeActive = 1;
 			} else if (fcStatusData.isFlying && tOffLandingDt > LANDING_MODE_PRESS_PERIOD && tOffLandingDt < TAKE_OFF_MODE_PRESS_PERIOD) {
 				fcStatusData.isLandingModeActive = 1;

@@ -99,7 +99,7 @@ void debugNoise() {
 }
 
 void debugSensors() {
-	const int32_t data[] = {
+	int32_t data[] = {
 		positionCordinateData.zVelocity * 100,
 		positionCordinateData.zPosition * 100,
 		sensorAltitudeData.altitudeSLFiltered * 100,

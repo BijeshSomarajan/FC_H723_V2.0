@@ -40,6 +40,7 @@ uint8_t getTerrainAltitude(float *altitude);
 // --- Takeoff ---------------------------------------------------------------
 /** Call once per tick while a TAKEOFF alt command runs. */
 void handleTerrainAssistedTakeoff(void);
+void setTerrainTakeoffHeight(float height); // m, height of the takeoff that starts now (GCS or configured)
 uint8_t isTerrainTakeoffActive(void);      // terrain has a usable reading and controls this tick
 uint8_t isTerrainAltitudeReached(void);    // AGL within tolerance of the lift-off height
 float getTerrainTakeoffRef(void);          // altitudeRef for the climb: z + remaining
