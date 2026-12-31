@@ -15,6 +15,7 @@
 #include "../../timers/DeltaTimer.h"
 #include "../../timers/GPTimer.h"
 #include "../../util/MathUtil.h"
+#include "../debug/DebugManager.h"
 #include "../position/common/PositionCommon.h"
 #include "../position/helpers/PositionManagerHelper.h"
 #include "helpers/HeadingCommandHelper.h"
@@ -101,12 +102,14 @@ void updateAttiudeCtrlRates(float dt) {
 
 __ATTR_ITCM_TEXT
 void attRateControlTimerCallback() {
+	DEBUG_TIMING_START(timingStart);
 	float dt = getDeltaTime(SENSOR_ATT_RATE_CONTROL_TIMER_CHANNEL);
 	dt = constrainToRangeF(dt, ATTITUDE_RATE_CONTROL_PERIOD * 0.001f, ATTITUDE_RATE_CONTROL_PERIOD * 4.0f);
 	imuUpdateRate();
 	alignImuRateToBoard();
 	updateAttiudeCtrlRates(dt);
 	doAttitudeRateControl(dt);
+	DEBUG_TIMING_END(timingStart, debugTimingRateControl);
 }
 
 __ATTR_ITCM_TEXT
@@ -174,7 +177,9 @@ void checkForCrash() {
 
 __ATTR_ITCM_TEXT
 void doAttitudeManagement() {
+	DEBUG_TIMING_START(timingStart);
 	if (!fcStatusData.isConfigMode) {
+		uint8_t hasGyroSample = 0;
 		if (fcStatusData.canStabilize) {
 			fcStatusData.headingHomeRef = sensorAttitudeData.heading;
 			fcStatusData.headingRef = fcStatusData.headingHomeRef;
@@ -200,10 +205,14 @@ void doAttitudeManagement() {
 			imuAHRSUpdate(dt);
 			alignImuAnglesToBoard();
 			doAttitudeAngleControl(dt);
+			hasGyroSample = 1;
 		}
 		updateNoiseFilterCoefficients();
 		if (fcStatusData.hasCrashed) {
 			resetAttitudeManager();
+		}
+		if (hasGyroSample) {
+			DEBUG_TIMING_END(timingStart, debugTimingAttitude);   // the passes without a new sample would only dilute the average
 		}
 	} else {
 		resetAttitudeManager();

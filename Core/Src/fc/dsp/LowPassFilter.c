@@ -1,4 +1,5 @@
 #include "LowPassFilter.h"
+#include "../memory/Memory.h"
 
 /************************************************************************/
 /* Initialize the low pass filter                                       */
@@ -35,6 +36,7 @@ void lowPassFilterResetToValue(LOWPASSFILTER *self, float value) {
 /* Do low pass update                                                */
 /************************************************************************/
 
+__ATTR_ITCM_TEXT
 float lowPassFilterUpdate(LOWPASSFILTER *self, float data, float dt) {
 	float alpha = dt / (self->rc + dt);
 	self->output = self->output + (alpha * (data - self->output));

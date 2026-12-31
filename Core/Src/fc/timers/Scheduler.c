@@ -5,6 +5,7 @@
 #include "stm32h7xx_ll_cortex.h"
 #include "Scheduler.h"
 #include "string.h"
+#include "../memory/Memory.h"
 
 typedef struct {
 	void (*taskFunc)(void);
@@ -116,6 +117,7 @@ uint8_t schedulerAddTask(void (*func)(void), float frequencyHz, uint8_t priority
  * @brief  Run due tasks — call this from main loop
  *         Reads tick counter using a safe (atomic) copy operation.
  * -----------------------------------------------------------*/
+__ATTR_ITCM_TEXT
 void dispatchScheduler(void) {
 	for (uint8_t i = 0U; i < schedulerTaskCount; i++) {
 		SchedulerTask *t = &schedulerTaskList[i];

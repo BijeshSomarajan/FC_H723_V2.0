@@ -216,6 +216,7 @@ float getInterpolatedFrequency(const float *magnitudes, int peakBin, float binWi
  * @param timeMs Time elapsed since the last update (Hop period).
  * @return The smoothed frequency.
  */
+__ATTR_ITCM_TEXT
 static float applyFrequencySlewLimit(float currentFreq, float lastFreq, float maxSlewHzPerMs, float timeMs) {
 	if (lastFreq <= 0.0f) {
 		return currentFreq; // Initial lock

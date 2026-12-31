@@ -1,4 +1,5 @@
 #include "MathUtil.h"
+#include "../memory/Memory.h"
 
 /*
  * MathUtil.c
@@ -134,6 +135,7 @@ float atanApprox(float x) {
  *   library calls. Suitable for angle construction in control loops.
  * - Returns angle in radians in range [-pi, pi].
  */
+__ATTR_ITCM_TEXT
 float atan2Approx(float y, float x) {
 	float ax = fabsf(x);
 	float ay = fabsf(y);
@@ -183,6 +185,7 @@ float acosApproxFast(float x) {
  *   clamped to [-1, 1]. Output in range [-pi/2, pi/2].
  */
 
+__ATTR_ITCM_TEXT
 float asinApprox(float x) {
 	if (x > 1.0f) {
 		x = 1.0f;
@@ -255,6 +258,7 @@ float fastSqrtf(float x) {
  * - If input range is effectively zero, returns minOutRange to avoid
  *   division by zero.
  */
+__ATTR_ITCM_TEXT
 float mapToRangeFloat(float inValue, float minInRange, float maxInRange, float minOutRange, float maxOutRange) {
 	float range = maxInRange - minInRange;
 	if (fabsf(range) < 1e-6f) {
@@ -265,6 +269,7 @@ float mapToRangeFloat(float inValue, float minInRange, float maxInRange, float m
 	return minOutRange + ratio * (maxOutRange - minOutRange);
 }
 
+__ATTR_ITCM_TEXT
 float mapAndClampToRangeFloat(float inValue, float minInRange, float maxInRange, float minOutRange, float maxOutRange) {
 	// 1. Clamp the input so it never goes outside your 100 - 20000 boundary
 	if (inValue < minInRange) {
@@ -327,6 +332,7 @@ int16_t applyDeadBandInt16(int16_t neutralValue, int16_t value, int16_t boundary
 /* applyDeadBandFloat
  * - Floating-point version of applyDeadBandInt16.
  */
+__ATTR_ITCM_TEXT
 float applyDeadBandFloat(float neutralValue, float value, float boundary) {
 	float d = value - neutralValue;
 	if (fabsf(d) >= boundary) {
@@ -342,6 +348,7 @@ float applyDeadBandFloat(float neutralValue, float value, float boundary) {
 /* convertRadToDeg
  * - Convert radians to degrees.
  */
+__ATTR_ITCM_TEXT
 float convertRadToDegF(float rads) {
 	return rads * PI_BY_180_INVERSE;
 }
@@ -393,6 +400,7 @@ uint8_t isInRangeF(float rawValue, float minValue, float maxValue) {
 	return (rawValue >= minValue && rawValue <= maxValue);
 }
 
+__ATTR_ITCM_TEXT
 float wrap360(float d) {
 	while (d < 0.0f) {
 		d += 360.0f;
@@ -403,6 +411,7 @@ float wrap360(float d) {
 	return d;
 }
 
+__ATTR_ITCM_TEXT
 float wrap180(float e) {
 	while (e > 180.0f) {
 		e -= 360.0f;
