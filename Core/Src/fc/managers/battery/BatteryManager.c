@@ -101,7 +101,6 @@ void batteryManegementTask() {
 }
 
 uint8_t initBatteryManager(void) {
-	return 1;
 	uint8_t status = 0;
 	status = initBatterySensor();
 	if (!status) {
