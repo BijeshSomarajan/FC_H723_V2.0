@@ -1,5 +1,6 @@
 #include "../util/MathUtil.h"
 #include "BiQuadFilter.h"
+#include "../memory/Memory.h"
 
 void biQuadFilterReset(BIQUADFILTER *self) {
 	self->x1 = 0;
@@ -8,6 +9,7 @@ void biQuadFilterReset(BIQUADFILTER *self) {
 	self->y2 = 0;
 }
 
+__ATTR_ITCM_TEXT
 void biQuadCalculateCoeffs(BIQUADFILTER *self) {
 
 	float omega = 2 * ONE_PI * self->center_freq / self->sample_rate;
@@ -120,6 +122,7 @@ void biQuadFilterSetCenterFreq(BIQUADFILTER *self, float center_freq) {
 	biQuadCalculateCoeffs(self);
 }
 
+__ATTR_ITCM_TEXT
 float biQuadFilterUpdate(BIQUADFILTER *self, float data) {
 	self->y = self->b0 * data + self->b1 * self->x1 + self->b2 * self->x2 - self->a1 * self->y1 - self->a2 * self->y2;
 	self->x2 = self->x1;

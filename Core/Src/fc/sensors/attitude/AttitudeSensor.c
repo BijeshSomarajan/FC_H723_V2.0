@@ -175,6 +175,7 @@ float getMaxValidDS() {
 	return deviceGyroGetMaxValidDS();
 }
 
+__ATTR_ITCM_TEXT
 void updateGyroSensorData(float dt) {
 	deviceGyroApplyOffsetCorrection();
 	deviceGyroApplyDataScaling();
@@ -193,12 +194,14 @@ void updateGyroSensorData(float dt) {
 }
 
 
+__ATTR_ITCM_TEXT
 void updateAGTSensorData(float dt) {
 	updateGyroSensorData(dt);
 	updateAccSensorData(dt);
 	sensorAttitudeData.agtDataUpdateDt = dt;
 }
 
+__ATTR_ITCM_TEXT
 void updateMagSensorData(float dt) {
 	deviceMagApplyDataScaling();
 	deviceMagApplyOffsetCorrection();

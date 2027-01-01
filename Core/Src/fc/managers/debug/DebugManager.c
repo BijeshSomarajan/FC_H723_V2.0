@@ -99,7 +99,7 @@ void debugNoise() {
 }
 
 void debugSensors() {
-	const int32_t data[] = {
+	int32_t data[] = {
 		positionCordinateData.zVelocity * 100,
 		positionCordinateData.zPosition * 100,
 		sensorAltitudeData.altitudeSLFiltered * 100,
@@ -211,9 +211,55 @@ void debugAltStr() {
 	logString(buf);
 }
 
+#if DEBUG_TIMING_ENABLED == 1
+DEBUG_TIMING_DATA debugTimingAttitude;
+DEBUG_TIMING_DATA debugTimingRateControl;
+static float debugTimingReportDt = 0;
+
+/* Copies and clears the counters. The rate control one is written in an interrupt, so interrupts are held off for the copy */
+static void debugTimingTake(DEBUG_TIMING_DATA *attitude, DEBUG_TIMING_DATA *rateControl) {
+	const DEBUG_TIMING_DATA empty = { 0 };
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	*attitude = debugTimingAttitude;
+	*rateControl = debugTimingRateControl;
+	debugTimingAttitude = empty;
+	debugTimingRateControl = empty;
+	__set_PRIMASK(primask);
+}
+
+static void debugTimingReset(void) {
+	DEBUG_TIMING_DATA attitude, rateControl;
+	debugTimingTake(&attitude, &rateControl);
+	debugTimingReportDt = 0;
+}
+
+static float debugTimingAverageUs(const DEBUG_TIMING_DATA *timing, float cyclesPerUs) {
+	return timing->count > 0 ? ((float) timing->totalCycles / (float) timing->count) / cyclesPerUs : 0.0f;
+}
+
+/* One line per report period, times in us. Each line covers only its own period */
+void debugTiming(float dt) {
+	debugTimingReportDt += dt;
+	if (debugTimingReportDt < DEBUG_TIMING_REPORT_PERIOD) {
+		return;
+	}
+	debugTimingReportDt = 0;
+	DEBUG_TIMING_DATA attitude, rateControl;
+	debugTimingTake(&attitude, &rateControl);
+	float cyclesPerUs = (float) SystemCoreClock / 1000000.0f;
+	sprintf(buf, "ATT avg:%.2f max:%.2f n:%lu | RATE avg:%.2f max:%.2f n:%lu\n", debugTimingAverageUs(&attitude, cyclesPerUs), (float) attitude.maxCycles / cyclesPerUs, (unsigned long) attitude.count,
+			debugTimingAverageUs(&rateControl, cyclesPerUs), (float) rateControl.maxCycles / cyclesPerUs, (unsigned long) rateControl.count);
+	logString(buf);
+}
+#endif
+
 float nowMs = 0;
 void debugTask() {
 	if (!fcStatusData.isDebugEnabled) {
+#if DEBUG_TIMING_ENABLED == 1
+		debugTimingReset();   // start clean when the debug output is switched on
+#endif
 		return;
 	}
 	float dt = 1.0f / DEBUG_TASK_FREQUENCY;
@@ -222,7 +268,11 @@ void debugTask() {
 	//debugBattery();
 	//debugRC();
 	//debugModel();
+#if DEBUG_TIMING_ENABLED == 1
+	debugTiming(dt);   // replaces debugSensors while timing is on: both use the same UART
+#else
 	debugSensors();
+#endif
 	//debufFCStatus();
 	//debugALt();
 	//debugAltStr();

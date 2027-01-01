@@ -82,6 +82,7 @@ float applyQuadraticShaper(float input, float divisor, float deadzone) {
 	return d2;
 }
 
+__ATTR_ITCM_TEXT
 float convertPascalToHectoPascal(float pascal) {
 	return pascal * 0.01f;
 }

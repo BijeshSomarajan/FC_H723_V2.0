@@ -6,6 +6,7 @@
 #include "../../../../logger/Logger.h"
 #include "../../../../io/spi/SPI.h"
 #include "RM3100Registers.h"
+#include "../../../../memory/Memory.h"
 
 #define RM3100_MAG_DEVICE FC_SPI6_DEVICE1
 #define RM3100_MAG_CYCLE_COUNT 200
@@ -157,6 +158,7 @@ uint8_t rm3100Read() {
 	return 1;
 }
 
+__ATTR_ITCM_TEXT
 void rm3100ApplyScaling() {
 	deviceAttitudeData.mx = deviceAttitudeData.rawMx * deviceAttitudeData.magSensitivity;
 	deviceAttitudeData.my = deviceAttitudeData.rawMy * deviceAttitudeData.magSensitivity;
@@ -194,6 +196,7 @@ uint8_t deviceMagRead() {
 	return rm3100Read();
 }
 
+__ATTR_ITCM_TEXT
 void deviceMagApplyOrientationForImu(uint16_t orientationAngle) {
 	if (orientationAngle >= 180) {
 		float temp = deviceAttitudeData.mx;
@@ -206,6 +209,7 @@ void deviceMagApplyOrientationForImu(uint16_t orientationAngle) {
 	}
 }
 
+__ATTR_ITCM_TEXT
 void deviceMagApplyOffsetCorrection(void) {
 	// Hard iron: remove the bias
 	float dx = deviceAttitudeData.mx - deviceAttitudeData.biasMx;
@@ -224,6 +228,7 @@ void deviceMagApplyOffsetCorrection(void) {
 	deviceAttitudeData.mz = A[2][0] * dx + A[2][1] * dy + A[2][2] * dz;
 }
 
+__ATTR_ITCM_TEXT
 void deviceMagApplyDataScaling(void) {
 	rm3100ApplyScaling();
 }

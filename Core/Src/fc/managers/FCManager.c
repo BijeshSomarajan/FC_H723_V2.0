@@ -20,6 +20,7 @@
 #include "rc/RCManager.h"
 #include "telemetry/TelemetryManager.h"
 
+__ATTR_ITCM_TEXT
 void dispatchManagers() {
 	if (fcStatusData.hasInitialized) {
 		doAttitudeManagement();
@@ -31,6 +32,7 @@ void dispatchManagers() {
 	}
 }
 
+__ATTR_ITCM_TEXT
 void runFC() {
 	resetAllDeltaTimes();
 	while (1) {

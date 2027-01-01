@@ -331,7 +331,12 @@ void updateAltCommand() {
 				wasTakeOffModeActive = 1;
 				abortAltCommand();
 				updatePositionReference();
-				startAltCommand(positionCordinateData.zPosition, positionCordinateData.zPosition + altMgrTakeOffCommandAlt, ALT_COMMAND_TYPE_TAKEOFF);
+				float takeOffAlt = getTargetAltForTakeOffCommand();   // from the GCS
+				if (takeOffAlt <= 0.0f) {
+					takeOffAlt = altMgrTakeOffCommandAlt;             // radio, or no altitude sent: the configured one
+				}
+				takeOffAlt = fminf(takeOffAlt, ALT_MGR_MAX_ALT_ABOVE_HOME);
+				startAltCommand(positionCordinateData.zPosition, positionCordinateData.zPosition + takeOffAlt, ALT_COMMAND_TYPE_TAKEOFF);
 			} else {
 				skipAltCommand();
 			}

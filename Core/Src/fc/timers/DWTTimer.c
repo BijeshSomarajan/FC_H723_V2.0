@@ -2,6 +2,7 @@
 #if USE_DWT_DELTA_TIMER == 1
 
 #include "stm32h7xx.h"
+#include "../memory/Memory.h"
 #include <stdint.h>
 
 /* Number of delta time channels */
@@ -43,6 +44,7 @@ uint8_t initDeltaTimer(void) {
 /* -----------------------------------------------------------
  * @brief Get delta time for a channel (seconds)
  * -----------------------------------------------------------*/
+__ATTR_ITCM_TEXT
 float getDeltaTime(uint8_t channel) {
 	if (channel >= DWT_DELTA_TIMER_CHANNELS) return 0.0f;
 

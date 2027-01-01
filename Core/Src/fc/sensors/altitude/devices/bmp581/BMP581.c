@@ -17,6 +17,7 @@
 
 #include "BMP581.h"
 #include "BMP581Registers.h"
+#include "../../../../memory/Memory.h"
 
 #define BMP581_DEVICE FC_SPI4_DEVICE1
 #define CALIB_SAMPLES 100
@@ -173,6 +174,7 @@ uint8_t bmp581Configure(void) {
 /* ------------------------------------------------------------------ */
 /* Altitude Calculation                                               */
 /* ------------------------------------------------------------------ */
+__ATTR_ITCM_TEXT
 void bmp581CalculateAltitude(void) {
 	float currentPreassure = deviceAltitudeData.pressure;
 	if (currentPreassure <= 0.0f) {

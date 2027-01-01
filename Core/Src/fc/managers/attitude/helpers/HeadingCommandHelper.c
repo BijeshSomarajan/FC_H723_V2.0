@@ -5,6 +5,7 @@
 #include "../../../sensors/attitude/AttitudeSensor.h"
 #include "../../../status/FCStatus.h"
 #include "../../../util/MathUtil.h"
+#include "../../../memory/Memory.h"
 
 static float headingCommandTarget = 0.0f;
 static float headingCommandTimer = 0.0f;
@@ -32,6 +33,7 @@ void cancelHeadingCommand(void) {
 	fcStatusData.isHeadingChangeModeActive = 0;
 }
 
+__ATTR_ITCM_TEXT
 void handleHeadingCommand(float dt) {
 	if (fcStatusData.isHeadingChangeModeActive) {
 		if (!fcStatusData.isFlying) {

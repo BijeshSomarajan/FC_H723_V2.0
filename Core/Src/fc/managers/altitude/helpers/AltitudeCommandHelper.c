@@ -29,6 +29,7 @@ float altCommandGroundMax = 0.0f;
 float altCommandGroundTime = 0.0f;      // s the control has been pinned without the height changing
 float altCommandLandTerrainRate = FLT_MAX; // m/s, descent rate from the last terrain height; once the terrain sensor is lost the descent never gets faster than this
 float targetAltForAltChangeCommand;
+float targetAltForTakeOffCommand = 0.0f;  // m above the ground, 0 = the configured lift-off altitude
 
 __ATTR_ITCM_TEXT
 uint8_t isTargetAltitudeReached(void) {
@@ -59,6 +60,9 @@ void startAltCommand(float currentAltitude, float targetAltitude, AltCommandType
 	altCommandGroundTime = 0.0f;
 	altCommandLandTerrainRate = FLT_MAX;
 	resetTerrainLandingStates();
+	if (type == ALT_COMMAND_TYPE_TAKEOFF) {
+		setTerrainTakeoffHeight(targetAltitude - currentAltitude);   // the terrain sensor must stop the climb at the same height as the baro
+	}
 }
 
 void setTargetAltForAltChangeCommand(float alt) {
@@ -67,6 +71,14 @@ void setTargetAltForAltChangeCommand(float alt) {
 
 float getTargetAltForAltChangeCommand(void) {
 	return targetAltForAltChangeCommand;
+}
+
+void setTargetAltForTakeOffCommand(float alt) {
+	targetAltForTakeOffCommand = alt;
+}
+
+float getTargetAltForTakeOffCommand(void) {
+	return targetAltForTakeOffCommand;
 }
 
 void skipAltCommand(void) {

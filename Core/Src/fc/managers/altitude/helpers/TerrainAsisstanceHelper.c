@@ -17,18 +17,24 @@ typedef enum {
 } TerrainAssistState;
 
 static TerrainAssistState tlState = TL_IDLE;
-static float tlLiftOffHeight = 2.0f;     // m, takeoff height
+static float tlConfiguredHeight = 2.0f;  // m, configured takeoff height
+static float tlLiftOffHeight = 2.0f;     // m, height of the current takeoff
 static uint8_t tlTakeoffValid = 0;       // terrain reading usable this tick (takeoff)
 static float tlTakeoffAlt = 0.0f;        // height at the gear this tick (takeoff)
 static float tlMountHeight = ALT_COMMAND_TERRAIN_MOUNT_HEIGHT;        // height at the gear this tick (takeoff)
 
 void initTerrainAssistedHelper(float liftOffHeight) {
 	// must stay clear of the sensor's blind zone
-	tlLiftOffHeight = fmaxf(liftOffHeight, ALT_COMMAND_TERRAIN_LOW_ZONE_HEIGHT * 2.0f);
+	tlConfiguredHeight = fmaxf(liftOffHeight, ALT_COMMAND_TERRAIN_LOW_ZONE_HEIGHT * 2.0f);
+	tlLiftOffHeight = tlConfiguredHeight;
 	tlMountHeight = get100XScaledCalibrationValue(CALIB_PROP_DRONE_MOUNT_HEIGHT_ADDR);
 	tlMountHeight = constrainToRangeF(tlMountHeight, ALT_COMMAND_TERRAIN_MOUNT_HEIGHT, tlMountHeight);
 	logPrintf("[TerrainAssistedHelper]: tlLiftOffHeight:%.2f, tlMountHeight:%.2f\n", tlLiftOffHeight, tlMountHeight);
 	resetTerrainLandingStates();
+}
+
+void setTerrainTakeoffHeight(float height) {
+	tlLiftOffHeight = fmaxf(height, ALT_COMMAND_TERRAIN_LOW_ZONE_HEIGHT * 2.0f);
 }
 
 void resetTerrainLandingStates(void) {
@@ -71,7 +77,8 @@ void handleTerrainAssistedTakeoff(void) {
 		return;   // blind zone on the ground or dropout: baro this tick
 	}
 	if (tlState == TL_IDLE) {
-		if (alt > tlLiftOffHeight * 0.5f) {
+		// a high GCS takeoff must not loosen this check, so it never uses more than the configured height
+		if (alt > fminf(tlLiftOffHeight, tlConfiguredHeight) * 0.5f) {
 			tlState = TL_ABANDONED;   // not launched from the ground (hand launch, platform): baro for this takeoff
 			return;
 		}

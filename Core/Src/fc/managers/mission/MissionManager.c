@@ -86,12 +86,18 @@ void startOperation(float dt) {
 	}
 	MISSION_TRACE("[MM] WP%u OP%u start code=%u\n", MM_WP(), MM_OP(), (unsigned ) currentMissionOperationData->operation);
 	switch (currentMissionOperationData->operation) {
-	case MISSION_OPERATION_TAKEOFF:
+	case MISSION_OPERATION_TAKEOFF: {      // value = takeoff height above the ground in m, 0 = the configured lift-off altitude
+		float takeOffAlt = 0.0f;
+		if (currentMissionOperationData->value > 0.0f) {
+			takeOffAlt = constrainToRangeF(currentMissionOperationData->value, MISSION_MGR_ALT_COMMAND_MIN, missionMaxAltClimb);
+		}
 		fcStatusData.isLandingModeActive = 0;
 		fcStatusData.isAltChangeModeActive = 0;
+		setTargetAltForTakeOffCommand(takeOffAlt);   // before the flag, the altitude manager reads it when the flag rises
 		fcStatusData.isTakeOffModeActive = 1;
 		currentMissionOperationData->status = MISSION_STATUS_WIP;
 		break;
+	}
 	case MISSION_OPERATION_LAND:
 		fcStatusData.isTakeOffModeActive = 0;
 		fcStatusData.isAltChangeModeActive = 0;
